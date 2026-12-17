@@ -30,6 +30,7 @@ TESTS=(
   openpilot/selfdrive/controls/tests/test_offtrack.py
   openpilot/sunnypilot/mads/tests/test_rivian_geometry.py
   opendbc_repo/opendbc/car/rivian/tests/test_rivian.py
+  opendbc_repo/opendbc/sunnypilot/car/tests/test_has_bsm.py
   openpilot/sunnypilot/sunnylink/tests/test_settings_changes.py
   openpilot/sunnypilot/sunnylink/tests/test_compile_settings_ui.py
   openpilot/sunnypilot/sunnylink/tests/test_settings_schema.py
@@ -135,13 +136,23 @@ class _HostExtFinder(importlib.abc.MetaPathFinder):
       return importlib.util.spec_from_file_location(fullname, _EXT[fullname], loader=loader)
     return None
 sys.meta_path.insert(0, _HostExtFinder())
+
+# controlsd imports modeld.LAT_SMOOTH_SECONDS -> msgq.visionipc._visionipc (aarch64-only .so on prebuilt)
+import types
+if "msgq.visionipc._visionipc" not in sys.modules:
+  _vipc = types.ModuleType("msgq.visionipc._visionipc")
+  _vipc.VisionBuf = type("VisionBuf", (), {})
+  _vipc.VisionIpcClient = type("VisionIpcClient", (), {})
+  _vipc.VisionIpcServer = type("VisionIpcServer", (), {})
+  _vipc.get_endpoint_name = lambda *a, **kw: ""
+  sys.modules["msgq.visionipc._visionipc"] = _vipc
 EOF
 
 # Isolated params store: never touch the developer's real ~/.comma or /data/params.
 PARAMS_HOME="$(mktemp -d)"
 trap 'rm -rf "$PARAMS_HOME"' EXIT
 
-export PYTHONPATH="$OUT:$REPO:$REPO/opendbc_repo:$REPO/msgq_repo${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$OUT:$REPO:$REPO/opendbc_repo:$REPO/msgq_repo:$REPO/tinygrad_repo${PYTHONPATH:+:$PYTHONPATH}"
 export HOME="$PARAMS_HOME" OPENPILOT_PREFIX="fork-py-tests-$$"
 has_path=0
 for a in "$@"; do [[ -e "${a%%::*}" ]] && has_path=1; done
