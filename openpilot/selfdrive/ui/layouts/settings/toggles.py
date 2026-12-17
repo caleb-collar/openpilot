@@ -1,6 +1,7 @@
 from openpilot.cereal import log
 from openpilot.common.params import Params, UnknownKeyName
-from openpilot.system.ui.widgets import Widget
+from openpilot.system.ui.widgets import DialogResult, Widget
+from openpilot.system.ui.widgets.confirm_dialog import ConfirmDialog
 from openpilot.system.ui.widgets.list_view import ListItem, multiple_button_item, toggle_item
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.lib.application import gui_app
@@ -19,8 +20,14 @@ PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 # Description constants
 DESCRIPTIONS = {
   "OpenpilotEnabledToggle": tr_noop(
-    "Use the sunnypilot system for adaptive cruise control and lane keep driver assistance. " +
+    "Use the GaryPilot system for adaptive cruise control and lane keep driver assistance. " +
     "Your attention is required at all times to use this feature."
+  ),
+  "AlphaLongitudinalEnabled": tr_noop(
+    "<b>Requires the XNOR XTREME longitudinal harness.</b><br><br>" +
+    "Switch from your Rivian's built-in ACC to GaryPilot longitudinal control with Openpilot 1.0 Autospeed and 32-track radar fusion. " +
+    "Factory AEB remains active via the Direct ESP AEB Safety Guard. " +
+    "Changing this setting will restart GaryPilot if the car is powered on."
   ),
   "DisengageOnAccelerator": tr_noop("When enabled, pressing the accelerator pedal will disengage sunnypilot."),
   "LongitudinalPersonality": tr_noop(
@@ -47,7 +54,7 @@ class TogglesLayout(Widget):
     # param, title, desc, icon, needs_restart
     self._toggle_defs = {
       "OpenpilotEnabledToggle": (
-        lambda: tr("Enable sunnypilot"),
+        lambda: tr("Enable GaryPilot"),
         DESCRIPTIONS["OpenpilotEnabledToggle"],
         "chffr_wheel.png",
         True,
@@ -101,6 +108,14 @@ class TogglesLayout(Widget):
     )
 
     self._toggles: dict[str, ListItem] = {}
+    self._alpha_long_toggle = toggle_item(
+      lambda: tr("GaryPilot Longitudinal Control"),
+      description=lambda: tr(DESCRIPTIONS["AlphaLongitudinalEnabled"]),
+      initial_state=self._params.get_bool("AlphaLongitudinalEnabled"),
+      callback=self._on_alpha_long_enabled,
+      icon="speed_limit.png",
+      enabled=lambda: not ui_state.engaged,
+    )
     self._initial_cruise_speed = ListItem(
       title=lambda: tr("Initial Max Speed"),
       description=lambda: tr("Max speed when engaging openpilot. If you are already driving faster, your current speed is used. " +
@@ -108,7 +123,7 @@ class TogglesLayout(Widget):
       action_item=InitialCruiseSpeedControl(),
       icon="speed_limit.png",
     )
-    self._initial_cruise_speed.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control and not ui_state.CP.pcmCruise)
+    self._initial_cruise_speed.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control and (not ui_state.CP.pcmCruise or ui_state.CP.brand == "rivian"))
     self._locked_toggles = set()
     for param, (title, desc, icon, needs_restart) in self._toggle_defs.items():
       toggle = toggle_item(
@@ -137,7 +152,9 @@ class TogglesLayout(Widget):
 
       self._toggles[param] = toggle
 
-      # insert longitudinal personality after NDOG toggle
+      # insert longitudinal controls after OpenpilotEnabledToggle / NDOG toggle
+      if param == "OpenpilotEnabledToggle":
+        self._toggles["AlphaLongitudinalEnabled"] = self._alpha_long_toggle
       if param == "DisengageOnAccelerator":
         self._toggles["LongitudinalPersonality"] = self._long_personality_setting
         self._toggles["InitialCruiseSpeedKph"] = self._initial_cruise_speed
@@ -164,6 +181,15 @@ class TogglesLayout(Widget):
 
     if ui_state.CP is not None:
       self._long_personality_setting.action_item.set_enabled(ui_state.has_longitudinal_control)
+      alpha_avail = ui_state.CP.alphaLongitudinalAvailable
+      if not alpha_avail:
+        self._alpha_long_toggle.set_visible(False)
+        self._params.remove("AlphaLongitudinalEnabled")
+      else:
+        self._alpha_long_toggle.set_visible(True)
+    else:
+      self._alpha_long_toggle.set_visible(False)
+    self._alpha_long_toggle.action_item.set_state(self._params.get_bool("AlphaLongitudinalEnabled"))
 
     # TODO: make a param control list item so we don't need to manage internal state as much here
     # refresh toggles from params to mirror external changes
@@ -188,3 +214,22 @@ class TogglesLayout(Widget):
 
   def _set_longitudinal_personality(self, button_index: int):
     self._params.put("LongitudinalPersonality", button_index, block=True)
+
+  def _on_alpha_long_enabled(self, state: bool):
+    if state:
+      def confirm_callback(result: DialogResult):
+        if result == DialogResult.CONFIRM:
+          self._params.put_bool("AlphaLongitudinalEnabled", True, block=True)
+          self._params.put_bool("OnroadCycleRequested", True, block=True)
+          self._update_toggles()
+        else:
+          self._alpha_long_toggle.action_item.set_state(False)
+
+      content = (f"<h1>{self._alpha_long_toggle.title}</h1><br>" +
+                 f"<p>{self._alpha_long_toggle.description}</p>")
+      dlg = ConfirmDialog(content, tr("Enable"), rich=True, callback=confirm_callback)
+      gui_app.push_widget(dlg)
+    else:
+      self._params.put_bool("AlphaLongitudinalEnabled", False, block=True)
+      self._params.put_bool("OnroadCycleRequested", True, block=True)
+      self._update_toggles()

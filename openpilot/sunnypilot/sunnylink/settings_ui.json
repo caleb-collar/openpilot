@@ -135,30 +135,20 @@
                         {
                           "type": "not",
                           "condition": {
-                            "type": "any",
+                            "type": "all",
                             "conditions": [
                               {
                                 "type": "capability",
                                 "field": "brand",
-                                "equals": "rivian"
+                                "equals": "tesla"
                               },
                               {
-                                "type": "all",
-                                "conditions": [
-                                  {
-                                    "type": "capability",
-                                    "field": "brand",
-                                    "equals": "tesla"
-                                  },
-                                  {
-                                    "type": "not",
-                                    "condition": {
-                                      "type": "capability",
-                                      "field": "tesla_has_vehicle_bus",
-                                      "equals": true
-                                    }
-                                  }
-                                ]
+                                "type": "not",
+                                "condition": {
+                                  "type": "capability",
+                                  "field": "tesla_has_vehicle_bus",
+                                  "equals": true
+                                }
                               }
                             ]
                           }
@@ -172,30 +162,20 @@
                         {
                           "type": "not",
                           "condition": {
-                            "type": "any",
+                            "type": "all",
                             "conditions": [
                               {
                                 "type": "capability",
                                 "field": "brand",
-                                "equals": "rivian"
+                                "equals": "tesla"
                               },
                               {
-                                "type": "all",
-                                "conditions": [
-                                  {
-                                    "type": "capability",
-                                    "field": "brand",
-                                    "equals": "tesla"
-                                  },
-                                  {
-                                    "type": "not",
-                                    "condition": {
-                                      "type": "capability",
-                                      "field": "tesla_has_vehicle_bus",
-                                      "equals": true
-                                    }
-                                  }
-                                ]
+                                "type": "not",
+                                "condition": {
+                                  "type": "capability",
+                                  "field": "tesla_has_vehicle_bus",
+                                  "equals": true
+                                }
                               }
                             ]
                           }
@@ -260,6 +240,45 @@
                     {
                       "type": "param",
                       "key": "BlinkerPauseLateralControl",
+                      "equals": true
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "wheelbase",
+          "title": "Wheelbase Compensation",
+          "description": "Reduce rear-wheel cut-in through turns",
+          "items": [
+            {
+              "key": "OfftrackCompensationEnabled",
+              "widget": "toggle",
+              "title": "Wheelbase Compensation",
+              "description": "Widens turns using your car's wheelbase to reduce rear-wheel cut-in. Uses a geometric estimate and does not detect curbs.",
+              "enablement": [
+                {
+                  "type": "offroad_only"
+                }
+              ],
+              "sub_items": [
+                {
+                  "key": "OfftrackCompensationGain",
+                  "widget": "option",
+                  "title": "Wheelbase Compensation Gain",
+                  "description": "0 = off, 1 = full geometric compensation. Default: 0.5.",
+                  "min": 0.0,
+                  "max": 1.0,
+                  "step": 0.05,
+                  "enablement": [
+                    {
+                      "type": "offroad_only"
+                    },
+                    {
+                      "type": "param",
+                      "key": "OfftrackCompensationEnabled",
                       "equals": true
                     }
                   ]
@@ -1561,6 +1580,38 @@
               ]
             },
             {
+              "key": "AlphaLongitudinalEnabled",
+              "widget": "toggle",
+              "needs_onroad_cycle": true,
+              "title": "GaryPilot Longitudinal Control",
+              "description": "Use the GaryPilot system for longitudinal control (gas and brake) with Openpilot 1.0 Autospeed. When disabled, the vehicle's stock ACC system handles speed and distance. On vehicles with isolated AEB architecture (such as Rivian R1 with XNOR XTREME hardware), factory Automatic Emergency Braking (AEB) remains fully active via direct ESP intervention. Requires longitudinal upgrade hardware (such as XNOR XTREME). Changing this setting will restart GaryPilot if the car is powered on.",
+              "visibility": [
+                {
+                  "type": "all",
+                  "conditions": [
+                    {
+                      "type": "capability",
+                      "field": "alpha_long_available",
+                      "equals": true
+                    },
+                    {
+                      "type": "not",
+                      "condition": {
+                        "type": "capability",
+                        "field": "has_icbm",
+                        "equals": true
+                      }
+                    }
+                  ]
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "not_engaged"
+                }
+              ]
+            },
+            {
               "key": "IsLdwEnabled",
               "widget": "toggle",
               "title": "Enable Lane Departure Warnings",
@@ -1789,38 +1840,6 @@
               "enablement": [
                 {
                   "type": "offroad_only"
-                }
-              ]
-            },
-            {
-              "key": "AlphaLongitudinalEnabled",
-              "widget": "toggle",
-              "needs_onroad_cycle": true,
-              "title": "sunnypilot Longitudinal Control (Alpha)",
-              "description": "WARNING: sunnypilot longitudinal control is in alpha for this car and will disable Automatic Emergency Braking (AEB). On this car, sunnypilot defaults to the car's built-in ACC instead of sunnypilot's longitudinal control. Enable this to switch to sunnypilot longitudinal control. Enabling Experimental mode is recommended when enabling sunnypilot longitudinal control alpha. Changing this setting will restart sunnypilot if the car is powered on.",
-              "visibility": [
-                {
-                  "type": "all",
-                  "conditions": [
-                    {
-                      "type": "capability",
-                      "field": "alpha_long_available",
-                      "equals": true
-                    },
-                    {
-                      "type": "not",
-                      "condition": {
-                        "type": "capability",
-                        "field": "has_icbm",
-                        "equals": true
-                      }
-                    }
-                  ]
-                }
-              ],
-              "enablement": [
-                {
-                  "type": "not_engaged"
                 }
               ]
             },
@@ -2370,6 +2389,89 @@
               "type": "param",
               "key": "ToyotaEnforceStockLongitudinal",
               "equals": false
+            }
+          ]
+        }
+      ]
+    },
+    "rivian": {
+      "title": "Rivian Settings",
+      "description": "",
+      "items": [
+        {
+          "key": "RivianHarnessStatus",
+          "widget": "info",
+          "title": "Hardware & Harness Diagnostics",
+          "description": "Live status of Rivian model/wheelbase, lateral and longitudinal CAN harnesses, radar forwarding, and platform generation."
+        },
+        {
+          "key": "RivianStalkUp1Action",
+          "widget": "multiple_button",
+          "title": "Stalk UP_1 Tap Action",
+          "description": "Configure the action when flicking the gear stalk up to UP_1: toggle MADS lateral steering, cancel factory ACC/longitudinal, or disengage both.",
+          "options": [
+            {
+              "value": 0,
+              "label": "MADS Toggle"
+            },
+            {
+              "value": 1,
+              "label": "Cancel ACC"
+            },
+            {
+              "value": 2,
+              "label": "Disengage All"
+            }
+          ],
+          "enablement": [
+            {
+              "type": "not_engaged"
+            }
+          ]
+        },
+        {
+          "key": "RivianSpeedClickStep",
+          "widget": "multiple_button",
+          "title": "Thumbpad Speed Click Step",
+          "description": "Configure the set speed increment when clicking the right steering wheel thumbpad left/right.",
+          "options": [
+            {
+              "value": 0,
+              "label": "1 mph / km/h"
+            },
+            {
+              "value": 1,
+              "label": "5 mph / km/h"
+            }
+          ],
+          "enablement": [
+            {
+              "type": "not_engaged"
+            }
+          ]
+        },
+        {
+          "key": "RivianSteerOverrideSensitivity",
+          "widget": "multiple_button",
+          "title": "Driver Override Sensitivity",
+          "description": "Adjust steering resistance threshold before openpilot yields to driver intervention. Light allows effortless steering override; Firm holds the lane more rigidly against minor steering touches.",
+          "options": [
+            {
+              "value": 0,
+              "label": "Light"
+            },
+            {
+              "value": 1,
+              "label": "Standard"
+            },
+            {
+              "value": 2,
+              "label": "Firm"
+            }
+          ],
+          "enablement": [
+            {
+              "type": "not_engaged"
             },
             {
               "type": "capability",

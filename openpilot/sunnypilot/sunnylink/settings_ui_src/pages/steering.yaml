@@ -49,11 +49,11 @@ sections:
       - value: 0
         label: Remain Active
         enablement:
-        - $ref: '#/macros/mads_full_platforms'
+        - $ref: '#/macros/mads_full_steering_platforms'
       - value: 1
         label: Pause
         enablement:
-        - $ref: '#/macros/mads_full_platforms'
+        - $ref: '#/macros/mads_full_steering_platforms'
       - value: 2
         label: Disengage
       enablement:
@@ -91,6 +91,29 @@ sections:
       enablement:
       - type: param
         key: BlinkerPauseLateralControl
+        equals: true
+- id: wheelbase
+  title: Wheelbase Compensation
+  description: Reduce rear-wheel cut-in through turns
+  items:
+  - key: OfftrackCompensationEnabled
+    widget: toggle
+    title: Wheelbase Compensation
+    description: Widens turns using your car's wheelbase to reduce rear-wheel cut-in. Uses a geometric estimate and does not detect curbs.
+    enablement:
+    - $ref: '#/macros/offroad'
+    sub_items:
+    - key: OfftrackCompensationGain
+      widget: option
+      title: Wheelbase Compensation Gain
+      description: '0 = off, 1 = full geometric compensation. Default: 0.5.'
+      min: 0.0
+      max: 1.0
+      step: 0.05
+      enablement:
+      - $ref: '#/macros/offroad'
+      - type: param
+        key: OfftrackCompensationEnabled
         equals: true
 - id: torque
   title: Torque Control
