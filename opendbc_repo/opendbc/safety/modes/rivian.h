@@ -4,7 +4,7 @@
 #include "opendbc/safety/declarations.h"
 
 static uint8_t rivian_get_counter(const CANPacket_t *msg) {
-  // Signal: ESP_Status_Counter, VDM_PropStatus_Counter
+  // Signal: ESP_Status_Counter, VDM_PropStatus_Counter, VDM_AdasStatus_Counter
   return msg->data[1] & 0xFU;
 }
 
@@ -40,6 +40,9 @@ static uint32_t rivian_compute_checksum(const CANPacket_t *msg) {
   if (msg->addr == 0x100U) {
     chksum = rivian_checksum(msg, 0x1D, 0x5F);
   }
+  if (msg->addr == 0x162U) {
+    chksum = rivian_checksum(msg, 0x1D, 0xD1);
+  }
   return chksum;
 }
 
@@ -74,10 +77,30 @@ static void rivian_rx_hook(const CANPacket_t *msg) {
     speed_mismatch_check(vdm_speed);
   }
 
+  // VDM_AdasSts: stalk position — used to manage MADS lateral state
+  if (msg_matches(msg, 0x162U, 0U)) {
+    const uint8_t user_adas_request = msg->data[7] & 0x7U;
+
+    // UP_1 (value 1) is the MADS toggle gesture. Drive mads_button_press so
+    // the panda MADS state machine can grant controls_allowed_lateral for Mode B
+    // without requiring ACC to be active.
+    safety.mads_button_press = ((user_adas_request == 1U) && !safety.cruise_engaged_prev &&
+                                (safety.rivian_prev_user_adas_request != 2U)) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
+    safety.rivian_prev_user_adas_request = user_adas_request;
+  }
+
   // Driver torque
   if (msg_matches(msg, 0x380U, 0U)) {
     int torque_driver_new = from_offset(GET_BYTES_BE(msg, 2, 2) >> 4, 2050);
     update_sample(&safety.torque_driver, torque_driver_new);
+  }
+
+  // Measured steering angle from EPAS (EPAS_AdasStatus)
+  if (msg_matches(msg, 0x390U, 0U)) {
+    // EPAS_InternalSas: 47|14@0+ (0.1,-819.2) deg
+    // Stored as degrees * 10 to match angle_deg_to_can
+    int angle_meas_new = from_offset(GET_BYTES_BE(msg, 5, 2) >> 2U, 8192);
+    update_sample(&safety.angle_meas, angle_meas_new);
   }
 
   // Brake pressed
@@ -93,12 +116,24 @@ static void rivian_rx_hook(const CANPacket_t *msg) {
 }
 
 static bool rivian_tx_hook(const CANPacket_t *msg) {
+  const AngleSteeringLimits RIVIAN_ANGLE_STEERING_LIMITS = {
+    .max_angle = 5000,  // 500 deg
+    .angle_deg_to_can = 10.0f,
+    .frequency = 100U,
+  };
+
+  const AngleSteeringParams RIVIAN_ANGLE_STEERING_PARAMS = {
+    .slip_factor = -0.0005445721739802007f,
+    .steer_ratio = 15.2f,
+    .wheelbase = 3.08f,
+  };
+
   // Rivian utilizes more torque at low speed to maintain the same lateral accel
   const TorqueSteeringLimits RIVIAN_STEERING_LIMITS = {
     .max_torque = 350,
     .dynamic_max_torque = true,
     .max_torque_lookup = {
-      {9.f, 17.f, 17.f},
+      {9.0f, 17.0f, 17.0f},
       {350.0f, 250.0f, 250.0f},
     },
     .max_rate_up = 3,
@@ -107,6 +142,11 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
     .driver_torque_multiplier = 2,
     .driver_torque_allowance = 100,
     .type = TorqueDriverLimited,
+
+    .min_valid_request_frames = 89,
+    .max_invalid_request_frames = 2,
+    .min_valid_request_rt_interval = 810000U,  // 810ms, a ~10% buffer on cutting every 90 frames
+    .has_steer_req_tolerance = true,
   };
 
   const LongitudinalLimits RIVIAN_LONG_LIMITS = {
@@ -117,7 +157,17 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
 
   bool tx = true;
 
-  // Steering control
+  // Angle steering control
+  if (msg_matches(msg, 0x110U, 0U)) {
+    int desired_angle = from_offset(GET_BYTES_BE(msg, 2, 2) >> 1U, 16384);
+    bool lka_active = GET_BIT(msg, 12U);
+
+    if (steer_angle_cmd_checks_vm(desired_angle, lka_active, RIVIAN_ANGLE_STEERING_LIMITS, RIVIAN_ANGLE_STEERING_PARAMS)) {
+      tx = false;
+    }
+  }
+
+  // Torque steering control (cooperative override)
   if (msg_matches(msg, 0x120U, 0U)) {
     int desired_torque = from_offset(GET_BYTES_BE(msg, 2, 2) >> 5U, 1024);
     bool steer_req = GET_BIT(msg, 28U);
@@ -141,18 +191,23 @@ static bool rivian_tx_hook(const CANPacket_t *msg) {
 static safety_config rivian_init(uint16_t param) {
   // SCCM_WheelTouch: for hiding hold wheel alert
   // VDM_AdasSts: for canceling stock ACC
-  // 0x120 = ACM_lkaHbaCmd, 0x321 = SCCM_WheelTouch, 0x162 = VDM_AdasSts
+  // 0x100 = ACM_Status, 0x110 = ACM_SteeringControl, 0x120 = ACM_lkaHbaCmd, 0x321 = SCCM_WheelTouch, 0x162 = VDM_AdasSts
   static const CanMsg RIVIAN_TX_MSGS[] = {
+    {0x100, 0, 8, .check_relay = true},
+    {0x110, 0, 8, .check_relay = true},
     {0x120, 0, 8, .check_relay = true},
     {0x321, 2, 7, .check_relay = true},
     {0x162, 2, 8, .check_relay = true},
   };
 #ifdef ALLOW_DEBUG
-  // 0x160 = ACM_longitudinalRequest
+  // 0x160 = ACM_longitudinalRequest, 0x162 = VDM_AdasSts
   static const CanMsg RIVIAN_LONG_TX_MSGS[] = {
+    {0x100, 0, 8, .check_relay = true},
+    {0x110, 0, 8, .check_relay = true},
     {0x120, 0, 8, .check_relay = true},
     {0x321, 2, 7, .check_relay = true},
     {0x160, 0, 5, .check_relay = true},
+    {0x162, 2, 8, .check_relay = true},
   };
 #endif
 
@@ -161,7 +216,9 @@ static safety_config rivian_init(uint16_t param) {
     {.msg = {{0x150, 0, 7, 50U, .max_counter = 14U}, { 0 }, { 0 }}},   // VDM_PropStatus (gas pedal & 2nd speed)
     {.msg = {{0x38f, 0, 6, 50U, .max_counter = 14U}, { 0 }, { 0 }}},   // iBESP2 (brakes)
     {.msg = {{0x380, 0, 5, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // EPAS_SystemStatus (driver torque)
+    {.msg = {{0x390, 0, 7, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // EPAS_AdasStatus (measured angle)
     {.msg = {{0x100, 2, 8, 100U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  // ACM_Status (cruise state)
+    {.msg = {{0x162, 0, 8, 50U, .max_counter = 14U, .ignore_quality_flag = true}, { 0 }, { 0 }}},   // VDM_AdasSts (stalk requests)
   };
 
   safety_config ret = BUILD_SAFETY_CFG(rivian_rx_checks, RIVIAN_TX_MSGS);

@@ -36,19 +36,24 @@ export PYTHONPATH="$ODBC"
 step() { printf '\n\033[1;34m== %s ==\033[0m\n' "$*"; }
 
 cd "$TESTS"
-rm -f libsafety/*.gcda
+rm -f libsafety/*.gcda libsafety/*.gcno
 
 if [[ ${#ONLY[@]} -gt 0 ]]; then
   step "unit tests (${ONLY[*]})"
-  python -m unittest "${ONLY[@]}"
+  SAFETY_COVERAGE=0 python -m unittest "${ONLY[@]}"
   exit 0
 fi
 
-step "unit tests (all safety modes)"
-python -m unittest discover -s .
+step "unit tests (UBSan, all safety modes)"
+SAFETY_COVERAGE=0 python -m unittest discover -s .
 
-step "line coverage (100% required)"
-gcovr -r "$TESTS/../" --gcov-executable gcov -d --fail-under-line=100 -e '^libsafety' | tail -n 4
+rm -f libsafety/*.gcda libsafety/*.gcno
+
+step "unit tests (coverage, all safety modes)"
+SAFETY_COVERAGE=1 python -m unittest discover -s .
+
+step "line & branch coverage (100% required)"
+gcovr -r "$TESTS/../" --gcov-executable gcov -d --fail-under-line=100 --fail-under-branch=100 --txt-metric branch -e '^libsafety' | tail -n 10
 
 if [[ $QUICK -eq 1 ]]; then
   echo -e "\nquick mode: skipped MISRA and mutation"
@@ -59,6 +64,6 @@ step "MISRA C:2012"
 "$TESTS/misra/test_misra.sh"
 
 step "mutation"
-(cd "$ODBC" && python opendbc/safety/tests/mutation.py -j "$(( $(nproc) > 1 ? $(nproc) - 1 : 1 ))" | tail -n 25)
+(cd "$ODBC" && python opendbc/safety/tests/mutation.py -j "$(( $(nproc) > 1 ? $(nproc) - 1 : 1 ))" | tail -n 60)
 
 echo -e "\n\033[1;32mall safety checks passed\033[0m"

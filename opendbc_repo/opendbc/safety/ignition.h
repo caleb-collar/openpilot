@@ -20,15 +20,25 @@ bool ignition_can = false;
 uint32_t ignition_can_cnt = 0U;
 
 // previous message counter per ignition message, IGNITION_NO_COUNTER if none was seen yet
-static uint8_t prev_counter_rivian = IGNITION_NO_COUNTER;
+static uint8_t prev_counter_rivian_150 = IGNITION_NO_COUNTER;
+static uint8_t prev_counter_rivian_152 = IGNITION_NO_COUNTER;
+static bool rivian_epas_on = false;
+static uint8_t rivian_prndl = 1U;  // 1 = Park
 static uint8_t prev_counter_tesla = IGNITION_NO_COUNTER;
 static uint8_t prev_counter_vw_meb = IGNITION_NO_COUNTER;
 static uint8_t prev_counter_psa[3] = {IGNITION_NO_COUNTER, IGNITION_NO_COUNTER, IGNITION_NO_COUNTER};
 
+static bool rivian_in_gear(uint8_t prndl) {
+  return (prndl >= 2U) && (prndl <= 4U);
+}
+
 void ignition_can_reset(void) {
   ignition_can = false;
   ignition_can_cnt = 0U;
-  prev_counter_rivian = IGNITION_NO_COUNTER;
+  prev_counter_rivian_150 = IGNITION_NO_COUNTER;
+  prev_counter_rivian_152 = IGNITION_NO_COUNTER;
+  rivian_epas_on = false;
+  rivian_prndl = 1U;
   prev_counter_tesla = IGNITION_NO_COUNTER;
   prev_counter_vw_meb = IGNITION_NO_COUNTER;
   for (int i = 0; i < 3; i++) {
@@ -44,17 +54,30 @@ void ignition_can_hook(const CANPacket_t *msg) {
     ignition_can_cnt = 0U;
   }
 
-  // Rivian R1S/T GEN1 exception
+  // Rivian R1S/T GEN1 exception (EPAS power mode + PRNDL gear state)
   if (msg_matches(msg, 0x152U, 0U, 8U)) {
     // 0x152 overlaps with Subaru pre-global which has this bit as the high beam
     uint8_t counter = msg->data[1] & 0xFU;  // max is only 14
 
-    if ((prev_counter_rivian != IGNITION_NO_COUNTER) && (counter == ((prev_counter_rivian + 1U) % 15U))) {
+    if ((prev_counter_rivian_152 != IGNITION_NO_COUNTER) && (counter == ((prev_counter_rivian_152 + 1U) % 15U))) {
       // VDM_OutputSignals->VDM_EpasPowerMode
-      ignition_can = ((msg->data[7] >> 4U) & 0x3U) == 1U;  // VDM_EpasPowerMode_Drive_On=1
+      rivian_epas_on = ((msg->data[7] >> 4U) & 0x3U) == 1U;  // VDM_EpasPowerMode_Drive_On=1
+      ignition_can = rivian_epas_on && rivian_in_gear(rivian_prndl);
       ignition_can_cnt = 0U;
     }
-    prev_counter_rivian = counter;
+    prev_counter_rivian_152 = counter;
+  }
+
+  if (msg_matches(msg, 0x150U, 0U, 7U)) {
+    uint8_t counter = msg->data[1] & 0xFU;  // max is only 14
+
+    if ((prev_counter_rivian_150 != IGNITION_NO_COUNTER) && (counter == ((prev_counter_rivian_150 + 1U) % 15U))) {
+      // VDM_PropStatus->VDM_Prndl_Status: 1=Park, 2=Reverse, 3=Neutral, 4=Drive
+      rivian_prndl = msg->data[2] & 0xFU;
+      ignition_can = rivian_epas_on && rivian_in_gear(rivian_prndl);
+      ignition_can_cnt = 0U;
+    }
+    prev_counter_rivian_150 = counter;
   }
 
   // Tesla Model 3/Y exception
