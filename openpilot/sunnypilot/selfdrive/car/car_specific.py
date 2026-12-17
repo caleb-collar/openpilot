@@ -97,6 +97,10 @@ class CarSpecificEventsSP:
       if self._rivian_up2_active or in_park:
         events.remove(EventName.pcmEnable)
 
+      if CS.steerFaultPermanent or CS.vehicleSensorsInvalid:
+        events_sp.add(EventNameSP.lkasDisable)
+        events.remove(EventName.pcmEnable)
+
       from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake
       explicit_disable = (
         events_sp.has(EventNameSP.lkasDisable) or

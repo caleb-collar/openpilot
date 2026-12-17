@@ -132,6 +132,30 @@ GEAR_MAP = {
   4: structs.CarState.GearShifter.drive,
 }
 
+# EPAS_AdasStatus -> EPAS_EacErrorCode (rivian_primary_actuator.dbc VAL_ 912)
+EPAS_EAC_ERROR_NAMES: dict[int, str] = {
+  0: "EPAS_No_Err",
+  1: "EPAS_High_Angle_Cmd_Err",
+  2: "EPAS_High_Actual_Angle_Err",
+  3: "EPAS_High_Actual_Angle_Rate_Err",
+  4: "EPAS_Feature_Fault_Err",
+  5: "EPAS_Feature_Status_Invalid_Err",
+  6: "EPAS_Feature_Angle_Thd_Err",
+  7: "EPAS_Angle_Control_Cntr_Err",
+  8: "EPAS_Angle_Control_Mia_Err",
+  9: "EPAS_Angle_Control_Crc_Err",
+  10: "EPAS_Vehspd_Corrln_Failr_Err",
+  11: "EPAS_Vehspd_Max_Thd_Err",
+  12: "EPAS_Hands_On_Detn_Err",
+  13: "EPAS_Ext_Angle_Plausibility_Err",
+  14: "EPAS_High_Delta_Angle_Err",
+  15: "EPAS_Max_Steady_State_Err",
+}
+
+# Hardware, bus-integrity, and sensor-plausibility EAC errors that compromise steering autonomy safety.
+# Excludes 0 (No_Err), 12 (Hands_On_Detn_Err driver override), and benign inactive ACM threshold codes.
+SEVERE_EPAS_EAC_ERROR_CODES: frozenset[int] = frozenset({4, 7, 8, 9, 10, 13})
+
 
 AVERAGE_ROAD_ROLL = 0.06  # ~3.4 degrees, 6% superelevation. higher actual roll lowers lateral acceleration
 
