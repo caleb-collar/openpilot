@@ -226,8 +226,16 @@ def draw_screensaver(
     py = horizon_y + y_offset
     for cx, cy in pts:
       # Black fill
-      rl.draw_triangle_fan([rl.Vector2(float(px), float(horizon_y + y_offset)), rl.Vector2(float(cx), float(horizon_y + y_offset)), rl.Vector2(float(px), float(py))], 3, bg_color)
-      rl.draw_triangle_fan([rl.Vector2(float(px), float(py)), rl.Vector2(float(cx), float(horizon_y + y_offset)), rl.Vector2(float(cx), float(cy))], 3, bg_color)
+      rl.draw_triangle_fan([
+        rl.Vector2(float(px), float(horizon_y + y_offset)),
+        rl.Vector2(float(cx), float(horizon_y + y_offset)),
+        rl.Vector2(float(px), float(py)),
+      ], 3, bg_color)
+      rl.draw_triangle_fan([
+        rl.Vector2(float(px), float(py)),
+        rl.Vector2(float(cx), float(horizon_y + y_offset)),
+        rl.Vector2(float(cx), float(cy)),
+      ], 3, bg_color)
       # Outline
       rl.draw_line_ex(rl.Vector2(float(px), float(py)), rl.Vector2(float(cx), float(cy)), float(line_thick), color)
       px = cx

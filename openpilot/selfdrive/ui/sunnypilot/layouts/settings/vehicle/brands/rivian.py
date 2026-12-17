@@ -153,7 +153,10 @@ class RivianSettings(BrandSettings):
       radar_ok = not cp.radarUnavailable
       gen_str = "Gen 2" if is_gen2 else "Gen 1"
       model_str = f"{model_label} ({cp.wheelbase:.2f}m)"
-      summary = f"{model_str} | {gen_str} | Angle: {'OK' if angle_ok else 'None'} | Long: {'OK' if long_ok else 'None'} | Radar: {'32 Tracks' if radar_ok else 'None'}"
+      summary = (
+        f"{model_str} | {gen_str} | Angle: {'OK' if angle_ok else 'None'} | " +
+        f"Long: {'OK' if long_ok else 'None'} | Radar: {'32 Tracks' if radar_ok else 'None'}"
+      )
       if summary != self._prev_summary:
         self._prev_summary = summary
         ui_state.params.put("RivianHarnessStatus", summary)

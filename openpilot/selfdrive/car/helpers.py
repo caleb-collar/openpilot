@@ -90,5 +90,8 @@ def update_rivian_harness_status(CP, params) -> None:
   vin = getattr(CP, "carVin", "") or ""
   is_r1s = (len(vin) >= 4 and vin[3] == ModelLine.R1S.value) or abs(CP.wheelbase - R1S_WHEELBASE) < 0.05
   model_str = f"R1S ({CP.wheelbase:.2f}m)" if is_r1s else f"R1T ({CP.wheelbase:.2f}m)"
-  summary = f"{model_str} | {gen_str} | Angle: {'OK' if angle_ok else 'None'} | Long: {'OK' if long_ok else 'None'} | Radar: {'32 Tracks' if radar_ok else 'None'}"
+  summary = (
+    f"{model_str} | {gen_str} | Angle: {'OK' if angle_ok else 'None'} | " +
+    f"Long: {'OK' if long_ok else 'None'} | Radar: {'32 Tracks' if radar_ok else 'None'}"
+  )
   params.put("RivianHarnessStatus", summary)

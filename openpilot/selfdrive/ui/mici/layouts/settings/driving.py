@@ -40,10 +40,16 @@ class DrivingLayoutMici(NavScroller):
                                                                "Relaxed follows at the same distance as Standard, with gentler acceleration.\n" +
                                                                "Use the steering wheel distance button on supported cars.")
     self._initial_cruise_speed = InitialCruiseSpeedButton()
-    self._initial_cruise_speed.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control and (not ui_state.CP.pcmCruise or ui_state.CP.brand == "rivian"))
-    self._alpha_long_toggle = BigToggle("GaryPilot longitudinal", initial_state=ui_state.params.get_bool("AlphaLongitudinalEnabled"),
-                                        toggle_callback=self._on_alpha_long_enabled,
-                                        description="Use GaryPilot longitudinal control with Openpilot 1.0 Autospeed instead of stock ACC. Requires XNOR XTREME harness.")
+    self._initial_cruise_speed.set_visible(
+      lambda: ui_state.CP is not None and ui_state.has_longitudinal_control and (not ui_state.CP.pcmCruise or ui_state.CP.brand == "rivian")
+    )
+    self._alpha_long_toggle = BigToggle(
+      "GaryPilot longitudinal",
+      initial_state=ui_state.params.get_bool("AlphaLongitudinalEnabled"),
+      toggle_callback=self._on_alpha_long_enabled,
+      description="Use GaryPilot longitudinal control with Openpilot 1.0 Autospeed instead of stock ACC. " +
+                  "Requires XNOR XTREME harness.",
+    )
     ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled",
                                  description="Warn when you drift across a detected lane line.\n" +
                                              "Only above 31 mph (50 km/h), with no turn signal.")

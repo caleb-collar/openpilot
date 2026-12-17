@@ -218,7 +218,12 @@ class HudRenderer(Widget):
     engaged = self._status.weight(UIStatus.ENGAGED) + self._status.weight(UIStatus.LAT_ONLY)
     critical = self._wheel_critical_filter.update(self._show_wheel_critical) * engaged
     engaged_color = self.wheel_tint if self.wheel_tint is not None else WHEEL_GREEN
-    status_color = self._status.color({UIStatus.ENGAGED: engaged_color, UIStatus.LAT_ONLY: engaged_color, UIStatus.OVERRIDE: WHEEL_WHITE, UIStatus.DISENGAGED: WHEEL_WHITE})
+    status_color = self._status.color({
+      UIStatus.ENGAGED: engaged_color,
+      UIStatus.LAT_ONLY: engaged_color,
+      UIStatus.OVERRIDE: WHEEL_WHITE,
+      UIStatus.DISENGAGED: WHEEL_WHITE,
+    })
     wheel_color = lerp_color(status_color, WHEEL_ORANGE, critical)
     wheel_txt = self._txt_wheel
 
