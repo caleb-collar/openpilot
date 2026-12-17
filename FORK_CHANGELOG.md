@@ -12,6 +12,8 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
 ### Added
 
 - **Openpilot 1.0 & Sunnypilot `v2026.003.000` Rebase (`09abaafb52`)**:
@@ -33,6 +35,7 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
   - Moved `rivian_prev_user_adas_request` into `SafetyState` (`declarations.h`) for Openpilot 1.0 dual-copy redundancy compliance.
   - Updated `fork/scripts/safety_tests.sh` for two-pass UBSan + `SAFETY_COVERAGE=1` with 100% line & branch coverage, MISRA C:2012, and 100% mutation kill rate.
   - Updated `fork/scripts/build_firmware.sh`, `fw_compare.py`, `py_tests.sh` (nanobind `msgq._ipc`), and `fork/panda_build/SConstruct*` for Openpilot 1.0's `panda_h7` + `body_h7` firmware layout.
+  - Rebuilt debug-signed `panda_h7` and `body_h7` firmware (`DEV-68640f1c-DEBUG`, Arm GNU Toolchain `13.2.rel1`), verified byte-identical modulo gitversion via `build_firmware.sh --verify`.
 - **UI Migration to `raylib_nb` & `mici/driving.py`**: Migrated all GaryPilot UI customizations (`onboarding.py`, `brands/rivian.py`, `lateral_mode.py`, Outrun `screen_saver.py`, `preview_screensaver.py`) from `pyray` to `raylib_nb`, moved Comma 4 longitudinal toggle to `mici/layouts/settings/driving.py`, and replaced removed `experimental.png` icon with `speed_limit.png`.
 
 ### Fixed
@@ -49,6 +52,7 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 - **Real-Time Loop & Hardware Telemetry (`card.py`, `helpers.py`, `carstate_ext.py`)**: Moved periodic `CarStateExt._refresh_params()` calls onto `card.py`'s background `params_thread` and added `update_rivian_harness_status()` on `card.py` startup so `RivianHarnessStatus` is always populated on Comma 4 (`mici`) and headless sessions.
 - **2026 Model Year & Safe Fingerprinting (`values.py`, `interface.py`)**: Added `ModelYear.T_2026` to `CAR.RIVIAN_R1.config.years` and replaced raw `fingerprint[0]`/`fingerprint[1]` indexing with `.get()`.
 - **Virtual Params & UI Polish (`params.py`, `list_view.py`, `brands/rivian.py`, `onboarding.py`)**: Added `ParamKeyFlag.BACKUP` to user-configurable Rivian virtual params, fixed `MultipleButtonActionSP` mouse release outside button bounds, synced `RivianSettings` button states and longitudinal enablement gating, and fixed `VehicleVerificationPage` description Y-offset on Comma 3X (`tici`).
+- **Openpilot 1.0 BSM API & Safety Test Hardening (`interface.py`, `brands/rivian.py`, `test_rivian.py`)**: Replaced deprecated `CarParams.enableBsm` with `has_bsm(CP, CP_SP)` (preventing `AttributeError` on `0x131a` vehicles and the Rivian Vehicle settings tab); hardened `opendbc/safety/tests/test_rivian.py` with `SteerRequestCutSafetyTest`, `STEER_ANGLE_MAX = 500` inactive clamp boundary checks, `VDM_UserAdasRequest` 3-bit mask coverage, and valid CAN-FD DLC checks in `TestRivianIgnition` (100% line/branch `gcovr`, MISRA C:2012 clean, 2,161/2,161 mutants killed).
 
 ## [0.3.0] - 2026-10-09
 
@@ -185,7 +189,8 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 - `uv.lock` restored to upstream (it had been silently re-locked by a local `uv run`); `check_invariants.sh` now pins it.
 - `ruff` lint in the screensaver (whitespace and long lines only; the AST is unchanged).
 
-[Unreleased]: https://github.com/caleb-collar/openpilot/compare/r1-v0.3.0...GaryPilot
+[Unreleased]: https://github.com/caleb-collar/openpilot/compare/r1-v0.4.0...GaryPilot
+[0.4.0]: https://github.com/caleb-collar/openpilot/compare/r1-v0.3.0...r1-v0.4.0
 [0.3.0]: https://github.com/caleb-collar/openpilot/compare/r1-v0.2.2...r1-v0.3.0
 [0.2.2]: https://github.com/caleb-collar/openpilot/compare/r1-v0.2.1...r1-v0.2.2
 [0.2.1]: https://github.com/caleb-collar/openpilot/compare/r1-v0.2.0...r1-v0.2.1
