@@ -123,7 +123,7 @@ The tables below describe the **compiled** `settings_ui.json` schema — what th
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `key` | Yes | Param key name (must exist in `params_keys.h`) |
+| `key` | Yes | Param key name (must exist in `params_keys.h` or `VIRTUAL_PARAMS` in `openpilot/common/params.py`) |
 | `widget` | Yes | `toggle`, `option`, `multiple_button`, `button`, `info` |
 | `title` | Yes | Display name shown to the user |
 | `description` | No | Inline explanatory text below the title. May be empty when only `details` is used. |

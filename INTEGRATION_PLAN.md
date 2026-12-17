@@ -4,10 +4,10 @@
 
 | Field | Value |
 |---|---|
-| Plan revision | 2.2 (2026-10-07) |
-| Target | `caleb-collar/openpilot` @ `GaryPilot` |
-| Upstream base | `xnor-tech/openpilot` @ `rx-dev` → `8a627abb0` ("openpilot rx-dev prebuilt") |
-| Upstream source (reference) | `xnor-tech/openpilot` @ `rx-new-src` → `406a1bc09` ("Rivian: angle control"). Its Rivian, safety, and MADS code matches `rx-dev` except for one MISRA suppression comment in `mads.h` |
+| Plan revision | 3.0 (2026-12-17) |
+| Target | `caleb-collar/openpilot` @ `GaryPilot` (developed on `sync/op1.0-sunnypilot-20261217`) |
+| Upstream base | `sunnypilot/sunnypilot` @ `staging` → `09abaafb52` (`sunnypilot v2026.003.000` / Openpilot 1.0 prebuilt) |
+| Rivian angle/geometry reference | `xnor-tech/openpilot` @ `rx-master` → `6ed38582f9` (VIN geometry, off-tracking compensation, crawl smoothing, ACM guard, Comma 4 lateral-mode HUD) |
 | Feature source (prebuilt) | `AdventurePilotDev/openpilot` @ `stg-a` → `f5e525279` |
 | Feature source (**primary port reference**) | `AdventurePilotDev/openpilot` @ `stg-a-src` → `80886ced` (full history, focused commits; see §2.6) |
 | Fork changelog | [`FORK_CHANGELOG.md`](FORK_CHANGELOG.md) (Keep a Changelog + SemVer) |
@@ -16,7 +16,7 @@
 
 ## Status & Next Step (for a fresh session)
 
-* **Done:** Phase 0 (fork setup, CI), Phase 1 (toolchain, firmware), Phase 2 (Python MADS Port), Phase 3 (Panda safety MADS port), and Phase 4 (Custom UI screensaver). The branch `GaryPilot` is now live and functional for both Rivian R1T and R1S!
+* **Done:** Rebased onto Openpilot 1.0 / `sunnypilot v2026.003.000` (`09abaafb52`), ported all XNOR `rx-master` (`6ed38582f9`) improvements, ported all GaryPilot Rivian features (gear-stalk MADS, PRNDL CAN ignition, vehicle safety gate, 6-card Vehicle tab, `raylib_nb` Outrun screensaver, Sunnylink schema, `InitialCruiseSpeedKph`), and updated CI/firmware tooling for `panda_h7` + `body_h7`, nanobind `msgq._ipc`, dual-copy `SafetyState`, and 100% line/branch/mutation safety gates.
 * **Setup for a fresh clone:** install `uv` (see `fork/README.md`), then `fork/scripts/safety_tests.sh --quick` and `fork/scripts/build_firmware.sh --verify`.
 
 ## Decision Log

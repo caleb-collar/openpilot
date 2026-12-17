@@ -12,6 +12,29 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 
 ## [Unreleased]
 
+### Added
+
+- **Openpilot 1.0 & Sunnypilot `v2026.003.000` Rebase (`09abaafb52`)**:
+  - Rebased GaryPilot onto upstream `sunnypilot/staging` (`v2026.003.000`), bringing full **Openpilot 1.0** features: always-on Autospeed longitudinal control (retiring Experimental Mode & DEC), `InitialCruiseSpeedKph`, `raylib_nb` UI runtime, nanobind `msgq._ipc`, dual-copy redundant Panda safety (`safety_a`/`safety_b`), and Openpilot 1.0's `0x380`/`0x38F`/`0x100` CAN checksum/counter/quality-flag verification.
+  - Wired Openpilot 1.0's **Initial Max Speed** (`InitialCruiseSpeedKph`) into Rivian longitudinal control (`carstate_ext.py`) as the low-speed/standstill engagement floor, and exposed the setting for Rivian in both Comma 3X (`toggles.py`) and Comma 4 (`mici/layouts/settings/driving.py`).
+- **XNOR `rx-master` (`6ed38582f9`) Catch-Up**:
+  - **VIN-Aware R1S / R1T Geometry (`values.py`, `interface.py`, `mads/helpers.py`)**: Automatically sets `wheelbase` to `3.08 m` for R1S (VIN position 4 == `'S'`) and `3.45 m` for R1T before controller construction, while locking `get_safety_CP()` to `3.08 m` so Panda safety limits remain invariant.
+  - **Wheelbase Off-Tracking Compensation (`offtrack.py`, `controlsd.py`, `steering.py`, `steering.yaml`)**: Optional geometric curb cut-in reduction (`OfftrackCompensationEnabled`, `OfftrackCompensationGain` default `0.5`), registered as `VIRTUAL_PARAMS` in `params.py` to preserve `params_keys.h`.
+  - **Speed-Scheduled Crawl-Speed Lateral Smoothing (`modeld_base.py`, `modeld_v2/modeld.py`, `selfdrive/modeld/modeld.py`, `controlsd.py`)**: Low-passes lateral action at crawl speeds (`LAT_SMOOTH_BP = [2.0, 8.0] m/s`, `LAT_SMOOTH_MAX = 0.4 s`) to eliminate ~2.5 Hz EPAS limit cycles while compensating filter lag in `lat_delay`.
+  - **ACM Engagement Guard & Unified Cancel Spoofing (`carcontroller.py`, `riviancan.py`, `card.py`)**: Blocks stock ACC engagement when `selfdrived` has any `NO_ENTRY` event (`openpilot_engageable`) and unifies `VDM_AdasInterfaceStatus` cancel spoofing across longitudinal and stock ACC modes.
+  - **`lagd` Steer Control Type Cache Invalidation (`lagd.py`)**: Discards stale lateral delay estimates when `steerControlType` changes.
+  - **Comma 4 Lateral Mode HUD Tint (`lateral_mode.py`, `mici/onroad/hud_renderer.py`, `sunnypilot/mici/onroad/hud_renderer.py`)**: Tints the Comma 4 steering wheel icon green (angle mode) or blue (cooperative torque mode), ported to `raylib_nb` and `ui_state.received_since_started(...)`.
+  - **Immediate Stalk-Down Speed Match (`carstate_ext.py`)**: Matches current speed immediately on stalk-down (removing the 0.5 s hold delay).
+- **Rivian Vehicle Tab 6th Diagnostic Card (`brands/rivian.py`, `car/helpers.py`)**: Added live **Vehicle Model & Wheelbase** card (`R1S — 3.08m` / `R1T — 3.45m`) and included model + wheelbase in `RivianHarnessStatus` telemetry.
+
+### Changed
+
+- **Dual-Copy Panda Safety & `panda_h7`/`body_h7` Firmware (`declarations.h`, `rivian.h`, `ignition.h`, `fork/`)**:
+  - Moved `rivian_prev_user_adas_request` into `SafetyState` (`declarations.h`) for Openpilot 1.0 dual-copy redundancy compliance.
+  - Updated `fork/scripts/safety_tests.sh` for two-pass UBSan + `SAFETY_COVERAGE=1` with 100% line & branch coverage, MISRA C:2012, and 100% mutation kill rate.
+  - Updated `fork/scripts/build_firmware.sh`, `fw_compare.py`, `py_tests.sh` (nanobind `msgq._ipc`), and `fork/panda_build/SConstruct*` for Openpilot 1.0's `panda_h7` + `body_h7` firmware layout.
+- **UI Migration to `raylib_nb` & `mici/driving.py`**: Migrated all GaryPilot UI customizations (`onboarding.py`, `brands/rivian.py`, `lateral_mode.py`, Outrun `screen_saver.py`, `preview_screensaver.py`) from `pyray` to `raylib_nb`, moved Comma 4 longitudinal toggle to `mici/layouts/settings/driving.py`, and replaced removed `experimental.png` icon with `speed_limit.png`.
+
 ### Fixed
 
 - **PAUSE Mode Explicit Disengage Safety (`car_specific.py`)**: Gated `EventNameSP.silentLkasDisable` on `not explicit_disable` when `MadsSteeringModeOnBrake.PAUSE` is selected so holding the brake pedal while shifting to Reverse/Park, pushing the stalk to `UP_2`, tapping `UP_1`, or overriding the steering wheel (`steerDisengage`) transitions MADS cleanly to `State.disabled` rather than trapping it in `State.paused` and re-engaging lateral steering on brake release. Added two-frame `lkasDisable` on `UP_2` (`altButton2`) entry to match gear-shift transitions out of `State.paused`.

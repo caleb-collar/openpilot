@@ -1,6 +1,6 @@
 # Contributing to `caleb-collar/openpilot` (GaryPilot)
 
-This fork carries a small set of Rivian R1T changes on top of xnor-tech's `rx-dev` prebuilt.
+This fork carries Rivian R1T & R1S changes on top of sunnypilot's Openpilot 1.0 prebuilt (`sunnypilot/staging`) and xnor-tech's `rx-master`.
 Read [`INTEGRATION_PLAN.md`](INTEGRATION_PLAN.md) before changing anything that touches lateral control or panda safety.
 
 ## Setup
@@ -9,9 +9,11 @@ Read [`INTEGRATION_PLAN.md`](INTEGRATION_PLAN.md) before changing anything that 
 git clone git@github.com:caleb-collar/openpilot.git && cd openpilot
 git switch GaryPilot
 git config core.hooksPath .githooks                     # enables the Conventional Commits hook
-git remote add upstream git@github.com:xnor-tech/openpilot.git
-git remote add adventure git@github.com:AdventurePilotDev/openpilot.git
-git remote set-url --push upstream DISABLED             # never push to the sources
+git remote add sunnypilot https://github.com/sunnypilot/sunnypilot.git
+git remote add xnor https://github.com/xnor-tech/openpilot.git
+git remote add adventure https://github.com/AdventurePilotDev/openpilot.git
+git remote set-url --push sunnypilot DISABLED             # never push to the sources
+git remote set-url --push xnor DISABLED
 git remote set-url --push adventure DISABLED
 ```
 
@@ -87,7 +89,7 @@ The upstream prebuilt root commit (`openpilot rx-dev prebuilt`) is exempt. CI on
 
 ## Hard rules for this prebuilt branch
 
-* No new param keys (`params_keys.h` is compiled into prebuilt aarch64 libraries).
+* No new C++ param keys (`params_keys.h` is compiled into prebuilt aarch64 libraries; fork-specific params use `VIRTUAL_PARAMS` in `openpilot/common/params.py`).
 * No cereal schema changes.
 * No loosening of panda safety limits. Every safety change needs tests, MISRA, mutation, and replay (plan Phase 2).
 * Never merge or cherry-pick `adventure/stg-a` wholesale. It shares no history with `rx-dev`.
