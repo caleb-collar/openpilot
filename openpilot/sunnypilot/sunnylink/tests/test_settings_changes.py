@@ -348,7 +348,10 @@ class TestGaryPilotRivianSettings(OpenpilotTestCase):
     ret = structs.CarState()
     ret.cruiseState.enabled = True
     ret.vEgoCluster = 30.0 * CV.MPH_TO_MS
-    cp_park = SimpleNamespace(vl={"WheelButtons_Fwd": {"RightButton_Scroll": 255, "RightButton_RightClick": 2, "RightButton_LeftClick": 0}})
+    cp_park = SimpleNamespace(vl={
+      "WheelButtons_Fwd": {"RightButton_Scroll": 255, "RightButton_RightClick": 2, "RightButton_LeftClick": 0},
+      "BSM_BlindSpotIndicator_Fwd": {"BSM_BlindSpotIndicator_Left": 0, "BSM_BlindSpotIndicator_Right": 0},
+    })
     cp_adas = SimpleNamespace(vl={"Cluster": {"Cluster_Unit": 1}}) # MPH
     cp_pt = SimpleNamespace(vl={"VDM_AdasSts": {"VDM_UserAdasRequest": 0}})
 
@@ -599,32 +602,37 @@ class TestGaryPilotRivianSettings(OpenpilotTestCase):
     """Rivian longitudinal control must be strictly gated by hardware check (0x131a)."""
     from opendbc.car.rivian.values import CAR
     from opendbc.car.rivian.interface import CarInterface
+    from opendbc.sunnypilot.car.interfaces import has_bsm
 
     # Case 1: No longitudinal hardware upgrade (0x131a missing), toggle disabled (default)
     fp_no_hw = {0: {0x321: 8}, 1: {0x1310: 8}, 2: {}}
     cp1 = CarInterface.get_params(CAR.RIVIAN_R1, fp_no_hw, [], alpha_long=False, is_release=False, docs=False)
-    CarInterface.get_params_sp(cp1, CAR.RIVIAN_R1, fp_no_hw, [], alpha_long=False, is_release_sp=False, docs=False)
+    cp_sp1 = CarInterface.get_params_sp(cp1, CAR.RIVIAN_R1, fp_no_hw, [], alpha_long=False, is_release_sp=False, docs=False)
     assert not cp1.alphaLongitudinalAvailable
     assert not cp1.openpilotLongitudinalControl
+    assert not has_bsm(cp1, cp_sp1)
 
     # Case 2: No longitudinal hardware upgrade (0x131a missing), toggle enabled
     cp2 = CarInterface.get_params(CAR.RIVIAN_R1, fp_no_hw, [], alpha_long=True, is_release=False, docs=False)
-    CarInterface.get_params_sp(cp2, CAR.RIVIAN_R1, fp_no_hw, [], alpha_long=True, is_release_sp=False, docs=False)
+    cp_sp2 = CarInterface.get_params_sp(cp2, CAR.RIVIAN_R1, fp_no_hw, [], alpha_long=True, is_release_sp=False, docs=False)
     assert not cp2.alphaLongitudinalAvailable
     assert not cp2.openpilotLongitudinalControl
+    assert not has_bsm(cp2, cp_sp2)
 
     # Case 3: Longitudinal hardware upgrade present (0x131a on bus 1), toggle disabled (default state)
     fp_with_hw = {0: {0x321: 8}, 1: {0x1310: 8, 0x131a: 8}, 2: {}}
     cp3 = CarInterface.get_params(CAR.RIVIAN_R1, fp_with_hw, [], alpha_long=False, is_release=False, docs=False)
-    CarInterface.get_params_sp(cp3, CAR.RIVIAN_R1, fp_with_hw, [], alpha_long=False, is_release_sp=False, docs=False)
+    cp_sp3 = CarInterface.get_params_sp(cp3, CAR.RIVIAN_R1, fp_with_hw, [], alpha_long=False, is_release_sp=False, docs=False)
     assert cp3.alphaLongitudinalAvailable
     assert not cp3.openpilotLongitudinalControl
+    assert has_bsm(cp3, cp_sp3)
 
     # Case 4: Longitudinal hardware upgrade present (0x131a on bus 1), toggle enabled
     cp4 = CarInterface.get_params(CAR.RIVIAN_R1, fp_with_hw, [], alpha_long=True, is_release=False, docs=False)
-    CarInterface.get_params_sp(cp4, CAR.RIVIAN_R1, fp_with_hw, [], alpha_long=True, is_release_sp=False, docs=False)
+    cp_sp4 = CarInterface.get_params_sp(cp4, CAR.RIVIAN_R1, fp_with_hw, [], alpha_long=True, is_release_sp=False, docs=False)
     assert cp4.alphaLongitudinalAvailable
     assert cp4.openpilotLongitudinalControl
+    assert has_bsm(cp4, cp_sp4)
 
   def test_offtrack_compensation_in_steering_panel(self, schema):
     """XNOR wheelbase off-tracking compensation params must be exposed in Steering and registered in Params."""

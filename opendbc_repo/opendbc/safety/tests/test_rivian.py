@@ -14,7 +14,7 @@ from opendbc.safety.tests.libsafety import libsafety_py
 
 
 class TestRivianSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest, common.DriverTorqueSteeringSafetyTest,
-                           common.LongitudinalAccelSafetyTest):
+                           common.SteerRequestCutSafetyTest, common.LongitudinalAccelSafetyTest):
 
   DBC = "rivian_primary_actuator"
   SAFETY_MODEL = CarParams.SafetyModel.rivian
@@ -32,12 +32,11 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest,
   DRIVER_TORQUE_ALLOWANCE = 100
   DRIVER_TORQUE_FACTOR = 2
 
-  MIN_VALID_STEER_FRAMES = 89
-  MAX_INVALID_STEER_FRAMES = 2
-  MIN_VALID_STEER_RT_INTERVAL = 810000
+  MIN_VALID_STEERING_FRAMES = 89
+  MAX_INVALID_STEERING_FRAMES = 2
 
   # Angle limits (VM-based, no simple breakpoint rates)
-  STEER_ANGLE_MAX = 360
+  STEER_ANGLE_MAX = 500
   DEG_TO_CAN = 10
   ANGLE_RATE_BP = None
   ANGLE_RATE_UP = None
@@ -159,6 +158,16 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest,
         should_tx = above_can > self.STEER_ANGLE_MAX * self.DEG_TO_CAN
         self.assertEqual(should_tx, self._tx(self._angle_cmd_msg(above_deg, True)))
 
+  def test_max_angle_clamp_when_inactive(self):
+    # Inactive angle commands clamp angle_meas to [-STEER_ANGLE_MAX, +STEER_ANGLE_MAX] +/- 1 unit
+    self.safety.set_controls_allowed(False)
+    for sign in (-1, 1):
+      self._reset_angle_measurement((self.STEER_ANGLE_MAX + 50) * sign)
+      at_clamp = (self.STEER_ANGLE_MAX + 1 / self.DEG_TO_CAN) * sign
+      past_clamp = (self.STEER_ANGLE_MAX + 2 / self.DEG_TO_CAN) * sign
+      self.assertTrue(self._tx(self._angle_cmd_msg(at_clamp, False)))
+      self.assertFalse(self._tx(self._angle_cmd_msg(past_clamp, False)))
+
   def test_lateral_jerk_limit(self):
     for speed in np.linspace(0, 40, 100):
       speed = max(self._round_speed(speed), 1)
@@ -205,6 +214,10 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest,
         self.assertEqual(self.safety.get_mads_button_press(), expected, f"cruise={cruise}, extra_bits={extra_bits}")
         self._rx(self._lkas_button_msg(0, extra_upper_bits=extra_bits))
         self.assertEqual(self.safety.get_mads_button_press(), 0)
+    # Value 5 (0b101) shares low 2 bits with UP_1 (1) and must not trigger MADS
+    self._rx(self._pcm_status_msg(0))
+    self._rx(self._lkas_button_msg(5))
+    self.assertEqual(self.safety.get_mads_button_press(), 0)
 
   def test_mads_button_up_2_suppression(self):
     self._rx(self._lkas_button_msg(2))
@@ -295,13 +308,13 @@ class TestRivianIgnition(common.SafetyTestBase):
                                           {"VDM_OutputSigs_Counter": counter % 15,
                                            "VDM_EpasPowerMode": mode})
     if noise:
-      data = bytearray(msg[0].data[:8])
+      data = bytearray(msg[0].data[0:8])
       data[1] |= 0xF0
       data[7] |= 0xCF
       msg = libsafety_py.make_CANPacket(msg[0].addr, bus, bytes(data))
     if length_delta:
       length = DLC_TO_LEN[msg[0].data_len_code] + length_delta
-      msg = libsafety_py.make_CANPacket(msg[0].addr, bus, bytes(msg[0].data[:length]))
+      msg = libsafety_py.make_CANPacket(msg[0].addr, bus, bytes(msg[0].data[0:length]))
     return msg
 
   def _msg_prop(self, counter, prndl, bus=0, length_delta=0, noise=False):
@@ -309,13 +322,13 @@ class TestRivianIgnition(common.SafetyTestBase):
                                           {"VDM_PropStatus_Counter": counter % 15,
                                            "VDM_Prndl_Status": prndl})
     if noise:
-      data = bytearray(msg[0].data[:7])
+      data = bytearray(msg[0].data[0:7])
       data[1] |= 0xF0
       data[2] |= 0xF0
       msg = libsafety_py.make_CANPacket(msg[0].addr, bus, bytes(data))
     if length_delta:
       length = DLC_TO_LEN[msg[0].data_len_code] + length_delta
-      msg = libsafety_py.make_CANPacket(msg[0].addr, bus, bytes(msg[0].data[:length]))
+      msg = libsafety_py.make_CANPacket(msg[0].addr, bus, bytes(msg[0].data[0:length]))
     return msg
 
   def _ignition(self, msg, read: bool) -> bool:
@@ -404,14 +417,14 @@ class TestRivianIgnition(common.SafetyTestBase):
       # Good counter 2 still follows counter 1
       self.assertFalse(self._ignition(self._msg_prop(2, 1, bus=0), read=True))
 
-    for length_delta in (-1, 1):
+    for epas_delta, prop_delta in ((-1, -1), (4, 1)):
       self.safety.init_tests()
       self._ignition(self._msg_epas(0, 1), read=False)
       self._ignition(self._msg_epas(1, 1), read=True)
       self._ignition(self._msg_prop(0, 4), read=False)
       self.assertTrue(self._ignition(self._msg_prop(1, 4), read=True))
-      self.assertTrue(self._ignition(self._msg_epas(2, 0, length_delta=length_delta), read=False))
-      self.assertTrue(self._ignition(self._msg_prop(2, 1, length_delta=length_delta), read=False))
+      self.assertTrue(self._ignition(self._msg_epas(2, 0, length_delta=epas_delta), read=False))
+      self.assertTrue(self._ignition(self._msg_prop(2, 1, length_delta=prop_delta), read=False))
       self.assertFalse(self._ignition(self._msg_epas(2, 0), read=True))
 
 

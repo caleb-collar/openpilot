@@ -57,7 +57,6 @@ class CarInterface(CarInterfaceBase):
     if 0x131a in fingerprint.get(1, {}):
       ret.flags |= RivianFlagsSP.LONGITUDINAL_HARNESS_UPGRADE.value
       stock_cp.radarUnavailable = False
-      stock_cp.enableBsm = True
       stock_cp.alphaLongitudinalAvailable = True
 
     if alpha_long and stock_cp.alphaLongitudinalAvailable:

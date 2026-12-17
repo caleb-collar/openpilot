@@ -114,7 +114,7 @@ class TestRivianVehicleGate:
       CP.carFingerprint = "RIVIAN_R1"
       CP.carVin = vin
       CP.wheelbase = wb
-      CP.flags = flags
+      CP.flags = int(flags)
       CP.dashcamOnly = False
       CP.alphaLongitudinalAvailable = True
       CP.radarUnavailable = False

@@ -11,6 +11,7 @@ from openpilot.system.ui.lib.multilang import tr
 from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp
 from openpilot.system.ui.widgets.list_view import text_item
 from opendbc.car.rivian.values import ModelLine, R1S_WHEELBASE, RivianFlags
+from opendbc.sunnypilot.car.interfaces import has_bsm
 
 
 class RivianSettings(BrandSettings):
@@ -140,7 +141,7 @@ class RivianSettings(BrandSettings):
         self.radar_item.action_item.color = rl.Color(200, 200, 200, 255)
 
       # 6. Corner Radar BSM
-      if cp.enableBsm:
+      if has_bsm(cp, ui_state.CP_SP):
         self._bsm_status = tr("Active")
         self.bsm_item.action_item.color = rl.Color(120, 220, 120, 255)
       else:
