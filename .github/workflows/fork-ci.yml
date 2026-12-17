@@ -6,6 +6,7 @@ on:
   push:
     branches: [GaryPilot, r1-dev, 'feat/**', 'fix/**', 'sync/**']
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
