@@ -8,10 +8,11 @@ import raylib_nb as rl
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.vehicle.brands.base import BrandSettings
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import multiple_button_item_sp, toggle_item_sp
 from openpilot.system.ui.widgets.list_view import text_item
 from opendbc.car.rivian.values import ModelLine, R1S_WHEELBASE, RivianFlags
 from opendbc.sunnypilot.car.interfaces import has_bsm
+from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
 
 
 class RivianSettings(BrandSettings):
@@ -24,6 +25,7 @@ class RivianSettings(BrandSettings):
     self._gen_status = tr("Detecting...")
     self._radar_status = tr("Standby")
     self._bsm_status = tr("Standby")
+    self._tsr_status = tr("Standby")
     self._prev_summary = ""
 
     # Hardware Diagnostics
@@ -57,6 +59,11 @@ class RivianSettings(BrandSettings):
       lambda: self._bsm_status,
       description=tr("Factory corner radar modules forwarding blind-spot monitoring alerts to openpilot.")
     )
+    self.tsr_item = text_item(
+      tr("Factory Camera TSR (0x370)"),
+      lambda: self._tsr_status,
+      description=tr("Factory Rivian camera traffic sign recognition feeding Speed Limit Control (SLC).")
+    )
 
     # Control Customizations
     stalk_texts = [tr("MADS Toggle"), tr("Cancel ACC"), tr("Disengage All")]
@@ -89,6 +96,12 @@ class RivianSettings(BrandSettings):
       inline=False,
     )
 
+    self.regen_blending_item = toggle_item_sp(
+      title=lambda: tr("Regen & Brake Blending Control"),
+      description=lambda: tr("Smooths mild comfort deceleration across Rivian's regen-to-hydraulic iBooster force-blending transitions and cushions regen slip during Bosch ESP Drag Torque Control. Urgent braking always passes straight through."),  # noqa: E501
+      param="RivianRegenBlendingControl",
+    )
+
     self.items = [
       self.angle_harness_item,
       self.long_harness_item,
@@ -96,9 +109,11 @@ class RivianSettings(BrandSettings):
       self.platform_gen_item,
       self.radar_item,
       self.bsm_item,
+      self.tsr_item,
       self.stalk_up1_item,
       self.speed_step_item,
       self.steer_sensitivity_item,
+      self.regen_blending_item,
     ]
 
   def update_settings(self):
@@ -148,6 +163,14 @@ class RivianSettings(BrandSettings):
         self._bsm_status = tr("Not Detected")
         self.bsm_item.action_item.color = rl.Color(200, 200, 200, 255)
 
+      # 7. Factory Camera TSR (0x370)
+      if ui_state.CP_SP is not None and bool(ui_state.CP_SP.flags & RivianFlagsSP.HAS_TSR):
+        self._tsr_status = tr("Active")
+        self.tsr_item.action_item.color = rl.Color(120, 220, 120, 255)
+      else:
+        self._tsr_status = tr("Not Detected")
+        self.tsr_item.action_item.color = rl.Color(200, 200, 200, 255)
+
       # Telemetry / Status summary for Sunnylink
       angle_ok = not cp.dashcamOnly
       long_ok = cp.alphaLongitudinalAvailable
@@ -169,12 +192,14 @@ class RivianSettings(BrandSettings):
       self._gen_status = tr("Detecting...")
       self._radar_status = tr("Standby")
       self._bsm_status = tr("Standby")
+      self._tsr_status = tr("Standby")
       self.angle_harness_item.action_item.color = standby_color
       self.long_harness_item.action_item.color = standby_color
       self.model_wheelbase_item.action_item.color = standby_color
       self.platform_gen_item.action_item.color = standby_color
       self.radar_item.action_item.color = standby_color
       self.bsm_item.action_item.color = standby_color
+      self.tsr_item.action_item.color = standby_color
 
     # Sync selected button states with Params (e.g. if modified remotely via Sunnylink)
     stalk_val = ui_state.params.get("RivianStalkUp1Action", return_default=True)
@@ -192,4 +217,5 @@ class RivianSettings(BrandSettings):
     has_long = cp is None or cp.carFingerprint == "MOCK" or ui_state.has_longitudinal_control
     self.stalk_up1_item.action_item.set_enabled(not engaged)
     self.speed_step_item.action_item.set_enabled(not engaged and has_long)
+    self.regen_blending_item.action_item.set_enabled(not engaged and has_long)
     self.steer_sensitivity_item.action_item.set_enabled(not engaged)

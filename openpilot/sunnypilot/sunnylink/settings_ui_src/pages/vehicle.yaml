@@ -169,6 +169,10 @@ sections:
       label: Firm
     enablement:
     - $ref: '#/macros/not_engaged'
-    - type: capability
-      field: toyota_tss2
-      equals: true
+  - key: RivianRegenBlendingControl
+    widget: toggle
+    title: Regen & Brake Blending Control
+    description: Smooths mild comfort deceleration across Rivian's regen-to-hydraulic iBooster force-blending transitions and cushions regen slip during Bosch ESP Drag Torque Control. Urgent braking always passes straight through.
+    enablement:
+    - $ref: '#/macros/not_engaged'
+    - $ref: '#/macros/longitudinal'
