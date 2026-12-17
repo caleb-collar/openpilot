@@ -12,6 +12,16 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 
 ## [Unreleased]
 
+### Added
+
+- **Factory Camera Traffic Sign Recognition (`ACM_tsrCmd`, `0x370`) -> Sunnypilot Speed Limit Control**: Fingerprint-gated (`RivianFlagsSP.HAS_TSR`) decoding of `ACM_tsrSpdDisClsMain` and `ACM_tsrStatus` with `Cluster_Unit` MPH/KPH conversion into `CarStateSP.speedLimit` for Sunnypilot's `SpeedLimitResolver`, plus a live **Factory Camera TSR** diagnostic card in the Rivian Vehicle settings tab.
+- **Severe Steering & Chassis Safety Fault Refusal (`carstate.py`, `car_specific.py`, `values.py`)**: Refuses engagement (`NO_ENTRY`) and immediately disables openpilot and MADS lateral on severe steering/sensor/chassis faults: severe `EPAS_EacErrorCode` (`4, 7, 8, 9, 10, 13` — excluding driver override `12`), `EPAS_SteeringFault`, `EPAS_SteeringReduced`, `H_CAN_EPSS_ToiFlt`, `EPAS_StcFault`, `EPAS_InternalSasQ`, dual-ECU `EPASP_Status`/`EPASS_Status` faults, uncalibrated/out-of-spec `SAS_Status`, `RCM_Status_DETECT_CRUSH`, `ESP_Partial_Mode == 2` (`ESC_Off`), `ESP_FaultLamp_*`, `ESP_Esp_Active`/`Abs`/`Tsm`, `ACM_AebRequest.ACM_WarnLevel` (`stockFcw`), and `ESP_EpbStatus` (`parkingBrake`).
+- **Regen & Brake-Blending Longitudinal Control (`longitudinal_ext.py`, `carcontroller.py`, `brands/rivian.py`)**: Incorporates Bosch iBooster force-blending (`ESPiB3_ForceBlendingActive`), hydraulic brake torque (`ESP_BrkTrq`), live VDM front/rear regen saturation (`VDM_Torque_Front/Rear`), and Drag Torque Control regen slip (`ESP_Dtc_Active`) to smooth comfort-band deceleration transitions while strictly bypassing all shaping for urgent/emergency braking (`<= -1.5 m/s^2`). Configurable via `RivianRegenBlendingControl` virtual param in on-device UI and Sunnylink.
+
+### Fixed
+
+- **Sunnylink `RivianSteerOverrideSensitivity` Enablement (`vehicle.yaml`)**: Removed stray `toyota_tss2` capability rule that disabled `RivianSteerOverrideSensitivity` on Rivian vehicles in Sunnylink.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added
