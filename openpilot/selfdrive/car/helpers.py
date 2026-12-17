@@ -2,6 +2,7 @@ import capnp
 from typing import Any
 
 from openpilot.cereal import custom
+from openpilot.common.swaglog import cloudlog
 from opendbc.car import structs
 
 _FIELDS = '__dataclass_fields__'  # copy of dataclasses._FIELDS
@@ -46,3 +47,48 @@ def convert_to_capnp(struct: structs.CarParamsSP | structs.CarStateSP) -> capnp.
     raise ValueError(f"Unsupported struct type: {type(struct)}")
 
   return struct_capnp
+
+
+def enforce_vehicle_safety_gate(CP, CI_CC, openpilot_enabled_toggle: bool) -> bool:
+  """GaryPilot safety lockout: strictly enforce Rivian R1 platform.
+
+  Any non-Rivian vehicle is permanently locked into passive dashcam-only mode
+  with SafetyModel.noOutput so no CAN actuation packets can ever be sent.
+  """
+  is_rivian = (CP.brand == "rivian")
+  if not is_rivian:
+    cloudlog.error(
+      f"GaryPilot: Non-Rivian vehicle detected (brand='{CP.brand}', fingerprint='{CP.carFingerprint}'). " +
+      "Actuation is strictly disabled."
+    )
+    CP.dashcamOnly = True
+
+  controller_available = CI_CC is not None and openpilot_enabled_toggle and not CP.dashcamOnly
+  CP.passive = not controller_available or CP.dashcamOnly
+  if CP.passive:
+    safety_config = structs.CarParams.SafetyConfig()
+    safety_config.safetyModel = structs.CarParams.SafetyModel.noOutput
+    CP.safetyConfigs = [safety_config]
+
+  return controller_available
+
+
+def update_rivian_harness_status(CP, params) -> None:
+  """Write Rivian hardware diagnostic summary to Params on startup so Sunnylink
+  and headless/Comma 4 (mici) sessions always have up-to-date telemetry even if
+  the tici Vehicle Settings panel is never opened.
+  """
+  if CP.brand != "rivian" or CP.carFingerprint == "MOCK":
+    return
+
+  from opendbc.car.rivian.values import ModelLine, R1S_WHEELBASE, RivianFlags
+  is_gen2 = bool(CP.flags & RivianFlags.GEN2)
+  angle_ok = not CP.dashcamOnly
+  long_ok = bool(CP.alphaLongitudinalAvailable)
+  radar_ok = not CP.radarUnavailable
+  gen_str = "Gen 2" if is_gen2 else "Gen 1"
+  vin = getattr(CP, "carVin", "") or ""
+  is_r1s = (len(vin) >= 4 and vin[3] == ModelLine.R1S.value) or abs(CP.wheelbase - R1S_WHEELBASE) < 0.05
+  model_str = f"R1S ({CP.wheelbase:.2f}m)" if is_r1s else f"R1T ({CP.wheelbase:.2f}m)"
+  summary = f"{model_str} | {gen_str} | Angle: {'OK' if angle_ok else 'None'} | Long: {'OK' if long_ok else 'None'} | Radar: {'32 Tracks' if radar_ok else 'None'}"
+  params.put("RivianHarnessStatus", summary)

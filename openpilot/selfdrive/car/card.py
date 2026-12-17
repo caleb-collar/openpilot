@@ -20,7 +20,7 @@ from opendbc.car.car_helpers import get_car, interfaces
 from opendbc.car.interfaces import CarInterfaceBase, RadarInterfaceBase
 from openpilot.selfdrive.pandad import can_capnp_to_list, can_list_to_can_capnp
 from openpilot.selfdrive.car.cruise import VCruiseHelper
-from openpilot.selfdrive.car.helpers import convert_to_capnp
+from openpilot.selfdrive.car.helpers import convert_to_capnp, enforce_vehicle_safety_gate, update_rivian_harness_status
 
 from openpilot.sunnypilot.mads.helpers import set_alternative_experience, set_car_specific_params
 from openpilot.sunnypilot.selfdrive.car import interfaces as sunnypilot_interfaces
@@ -129,12 +129,7 @@ class Car:
     set_car_specific_params(self.CP, self.CP_SP, self.params)
 
     openpilot_enabled_toggle = self.params.get_bool("OpenpilotEnabledToggle")
-    controller_available = self.CI.CC is not None and openpilot_enabled_toggle and not self.CP.dashcamOnly
-    self.CP.passive = not controller_available or self.CP.dashcamOnly
-    if self.CP.passive:
-      safety_config = structs.CarParams.SafetyConfig()
-      safety_config.safetyModel = structs.CarParams.SafetyModel.noOutput
-      self.CP.safetyConfigs = [safety_config]
+    controller_available = enforce_vehicle_safety_gate(self.CP, self.CI.CC, openpilot_enabled_toggle)
 
     if self.CP.secOcRequired:
       # Copy user key if available
@@ -175,6 +170,7 @@ class Car:
     self.params.put("CarParamsSP", cp_sp_bytes, block=True)
     self.params.put("CarParamsSPCache", cp_sp_bytes)
     self.params.put("CarParamsSPPersistent", cp_sp_bytes)
+    update_rivian_harness_status(self.CP, self.params)
 
     self.v_cruise_helper = VCruiseHelper(self.CP, self.CP_SP)
 
@@ -276,6 +272,9 @@ class Car:
     if self.sm.all_alive(['carControl']):
       # send car controls over can
       now_nanos = self.can_log_mono_time if REPLAY else int(time.monotonic() * 1e9)
+      # tell the car port whether selfdrived would refuse an engagement (any NO_ENTRY event), so ports whose stock
+      # cruise ECU faults when it enters ACC without openpilot following (e.g. Rivian ACM) can keep it out of ACC
+      self.CI.CC.openpilot_engageable = not any(e.noEntry for e in self.sm['onroadEvents'])
       self.last_actuators_output, can_sends = self.CI.apply(CC, CC_SP, now_nanos)
       self.pm.send('sendcan', can_list_to_can_capnp(can_sends, msgtype='sendcan', valid=CS.canValid))
 
@@ -302,6 +301,8 @@ class Car:
 
       # sunnypilot
       self.v_cruise_helper.read_custom_set_speed_params()
+      if hasattr(self.CI, "CS") and hasattr(self.CI.CS, "_refresh_params"):
+        self.CI.CS._refresh_params()
 
       time.sleep(0.1)
 
