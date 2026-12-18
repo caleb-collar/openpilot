@@ -30,6 +30,8 @@ class CarSpecificEventsSP:
     self._rivian_park_disable_pending = False
     self._rivian_prev_in_reverse = False
     self._rivian_reverse_disable_pending = False
+    self._rivian_prev_in_neutral = False
+    self._rivian_neutral_disable_pending = False
     if self.CP.brand == 'rivian':
       from openpilot.common.params import Params
       from openpilot.sunnypilot.mads.helpers import read_steering_mode_param
@@ -94,7 +96,18 @@ class CarSpecificEventsSP:
         self._rivian_reverse_disable_pending = False
       self._rivian_prev_in_reverse = in_reverse
 
-      if self._rivian_up2_active or in_park:
+      in_neutral = CS.gearShifter == GearShifter.neutral
+      if in_neutral and not self._rivian_prev_in_neutral:
+        events_sp.add(EventNameSP.lkasDisable)
+        self._rivian_neutral_disable_pending = True
+      elif in_neutral and self._rivian_neutral_disable_pending:
+        events_sp.add(EventNameSP.lkasDisable)
+        self._rivian_neutral_disable_pending = False
+      if not in_neutral:
+        self._rivian_neutral_disable_pending = False
+      self._rivian_prev_in_neutral = in_neutral
+
+      if self._rivian_up2_active or in_park or in_reverse or in_neutral:
         events.remove(EventName.pcmEnable)
 
       if CS.steerFaultPermanent or CS.vehicleSensorsInvalid or CS.espActive or CS.espDisabled:
@@ -107,6 +120,7 @@ class CarSpecificEventsSP:
         self._rivian_up2_active or
         in_park or
         in_reverse or
+        in_neutral or
         CS.steeringDisengage or
         events.has(EventName.steerDisengage) or
         any(be.pressed and be.type in (ButtonType.lkas, ButtonType.cancel, ButtonType.altButton2) for be in CS.buttonEvents)

@@ -15,9 +15,12 @@ from opendbc.car.rivian.values import DBC
 from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
 
 ButtonType = structs.CarState.ButtonEvent.Type
+GearShifter = structs.CarState.GearShifter
 
 MAX_SET_SPEED = 85 * CV.MPH_TO_MS
 MIN_SET_SPEED = 20 * CV.MPH_TO_MS
+RIVIAN_UP1_MAX_TAP_FRAMES = 20          # 400 ms at 50 Hz (0x162 VDM_AdasSts)
+RIVIAN_LOW_SPEED_SHIFT_GUARD_MS = 2.5   # ~5.6 mph low-speed Drive->Reverse quick-shift guard
 
 
 class CarStateExt:
@@ -33,17 +36,18 @@ class CarStateExt:
     self.decrease_counter = 0
 
     self.vdm_user_adas_request = 0
-    self._lkas_pending = False
-    self._lkas_pending_cruise_enabled = False
-    self._up1_pressed = False
-    self._up1_pressed_types: list = []
+    self._up1_gesture_valid = False
+    self._up1_frames = 0
+    self._up1_gesture_cruise_enabled = False
+    self._up1_release_types: list = []
     self.frame = 0
     self._last_param_refresh = 0.0
     self.stalk_up1_action = 0
     self.speed_click_step = 0
     self.steer_override_sensitivity = 1
-    self.steer_driver_allowance = 100
-    self.steer_driver_pressed_threshold = 1.0
+    self.steer_driver_allowance = 80
+    self.steer_driver_pressed_threshold = 0.85
+    self.steer_torsion_threshold = 2.5
     self.initial_cruise_speed_kph = 40.0
     self.regen_blending_enabled = True
     self.tsr_speed_limit = 0.0
@@ -107,16 +111,19 @@ class CarStateExt:
       self.regen_blending_enabled = True
 
     if sensitivity == 0:
-      self.steer_driver_allowance = 75
-      self.steer_driver_pressed_threshold = 0.75
+      self.steer_driver_allowance = 60
+      self.steer_driver_pressed_threshold = 0.65
+      self.steer_torsion_threshold = 2.0
     elif sensitivity == 2:
       # Driver torque allowance cannot exceed panda safety limit (100 in rivian.h);
-      # keep pressed threshold at 1.00 Nm so angle-to-torque handoff occurs before EPAS error 12.
+      # keep pressed threshold at 1.00 Nm and torsion at 3.0 Nm so angle-to-torque handoff occurs before EPAS error 12.
       self.steer_driver_allowance = 100
       self.steer_driver_pressed_threshold = 1.00
+      self.steer_torsion_threshold = 3.0
     else:
-      self.steer_driver_allowance = 100
-      self.steer_driver_pressed_threshold = 1.00
+      self.steer_driver_allowance = 80
+      self.steer_driver_pressed_threshold = 0.85
+      self.steer_torsion_threshold = 2.5
 
   def _resolve_up1_event_types(self, cruise_enabled: bool = True) -> list:
     # When ACC is not engaged, UP_1 always toggles MADS lateral (ButtonType.lkas)
@@ -144,6 +151,25 @@ class CarStateExt:
 
     button_events = []
 
+    # Flush release events queued by a prior UP_1 tap-release pulse
+    if self._up1_release_types:
+      up2_active = (self.vdm_user_adas_request == 2) or (2 in vdm_samples)
+      for t in self._up1_release_types:
+        if up2_active and t == ButtonType.altButton2:
+          continue
+        button_events.append(structs.CarState.ButtonEvent(pressed=False, type=t))
+      self._up1_release_types = []
+
+    in_drive = ret.gearShifter == GearShifter.drive
+    if isinstance(cp, CANParser):
+      prndl_req = int(cp.vl["VDM_PropStatus"]["VDM_Prndl_Request"])
+    else:
+      prndl_req = int(cp.vl.get("VDM_PropStatus", {}).get("VDM_Prndl_Request", 0))
+    prndl_req_ok = prndl_req in (0, 4)
+    low_speed_gas_shift = (not ret.cruiseState.enabled) and bool(ret.gasPressed) and (ret.vEgo < RIVIAN_LOW_SPEED_SHIFT_GUARD_MS)
+    if not in_drive or not prndl_req_ok or low_speed_gas_shift:
+      self._up1_gesture_valid = False
+
     for vdm in vdm_samples:
       # Signal UP_2 state via altButton2 so car_specific.py can fire lkasDisable
       # and suppress pcmEnable. UP_2 disengages ACC; without this, MADS can persist
@@ -153,31 +179,33 @@ class CarStateExt:
       elif vdm != 2 and self.vdm_user_adas_request == 2:
         button_events.append(structs.CarState.ButtonEvent(pressed=False, type=ButtonType.altButton2))
 
-      # Signal UP_1 state via configured action (lkas / cancel / disengage all)
-      # 1-frame lookahead to prevent UP_1 flashing during sweep to UP_2
-      if self._lkas_pending:
-        if vdm != 2:
-          types = self._resolve_up1_event_types(self._lkas_pending_cruise_enabled)
+      # Signal UP_1 action only on a clean release (1 -> 0) within 20 frames (400 ms at 50 Hz)
+      # while in Drive, preventing multi-frame Drive -> Reverse sweeps or Neutral holds from toggling MADS.
+      if vdm == 1:
+        if self.vdm_user_adas_request not in (1, 2):
+          # In default MADS Toggle mode (0), DISENGAGE steering mode (2) with ACC on
+          # suppresses UP_1 so stock ACC cancels natively while MADS stays active.
+          suppressed = self.stalk_up1_action == 0 and self.steering_mode_on_brake == 2 and ret.cruiseState.enabled
+          if in_drive and prndl_req_ok and not low_speed_gas_shift and not suppressed:
+            self._up1_gesture_valid = True
+            self._up1_frames = 1
+            self._up1_gesture_cruise_enabled = bool(ret.cruiseState.enabled)
+          else:
+            self._up1_gesture_valid = False
+            self._up1_frames = 0
+        elif self._up1_gesture_valid:
+          if not in_drive or not prndl_req_ok or low_speed_gas_shift or self._up1_frames >= RIVIAN_UP1_MAX_TAP_FRAMES:
+            self._up1_gesture_valid = False
+          else:
+            self._up1_frames += 1
+      else:
+        if vdm == 0 and self._up1_gesture_valid and in_drive and prndl_req_ok and not low_speed_gas_shift:
+          types = self._resolve_up1_event_types(self._up1_gesture_cruise_enabled)
           for t in types:
             button_events.append(structs.CarState.ButtonEvent(pressed=True, type=t))
-          self._up1_pressed = True
-          self._up1_pressed_types = types
-        self._lkas_pending = False
-
-      if vdm == 1 and self.vdm_user_adas_request not in (1, 2):
-        # In default MADS Toggle mode (0), DISENGAGE steering mode (2) with ACC on
-        # suppresses UP_1 so stock ACC cancels natively while MADS stays active.
-        if not (self.stalk_up1_action == 0 and self.steering_mode_on_brake == 2 and ret.cruiseState.enabled):
-          self._lkas_pending = True
-          self._lkas_pending_cruise_enabled = bool(ret.cruiseState.enabled)
-      elif vdm != 1 and self._up1_pressed:
-        for t in self._up1_pressed_types:
-          # Do not clobber altButton2(pressed=True) if transitioning directly from UP_1 into UP_2
-          if vdm == 2 and t == ButtonType.altButton2:
-            continue
-          button_events.append(structs.CarState.ButtonEvent(pressed=False, type=t))
-        self._up1_pressed = False
-        self._up1_pressed_types = []
+          self._up1_release_types = list(types)
+        self._up1_gesture_valid = False
+        self._up1_frames = 0
 
       self.vdm_user_adas_request = vdm
 

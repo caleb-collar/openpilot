@@ -162,7 +162,8 @@ class ExternalController:
     sccm = CS.sccm_wheel_touch
     touched = sccm is not None and sccm["SCCM_WheelTouch_CapacitiveValue"] > sccm["SCCM_WheelTouch_Calibration"] * 0.9
     wheel_touch = self._update_wheel_touched(touched, 25)
-    torsion = self._update_torsion(driver_torque, 3.0, 9)
+    torsion_threshold = getattr(CS, "steer_torsion_threshold", 3.0)
+    torsion = self._update_torsion(driver_torque, torsion_threshold, 9)
     presence = self._update_torsion_presence(driver_torque)
     self.hands_on = wheel_touch or torsion or CS.hands_on_level > 1
     self.hands_off_frames = 0 if self.hands_on or presence else self.hands_off_frames + 1
