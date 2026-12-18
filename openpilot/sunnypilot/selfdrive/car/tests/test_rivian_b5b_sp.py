@@ -64,6 +64,7 @@ def _stalk_events(monkeypatch, steering_mode, frames, cruise_enabled=True):
   out = []
   for vdm in frames:
     ret = structs.CarState()
+    ret.gearShifter = structs.CarState.GearShifter.drive
     ret.cruiseState.enabled = cruise_enabled
     cp = SimpleNamespace(vl={"VDM_AdasSts": {"VDM_UserAdasRequest": vdm}})
     out.append([(be.type, be.pressed) for be in ext.update_stalk_controls(ret, {Bus.pt: cp})])
@@ -73,19 +74,19 @@ def _stalk_events(monkeypatch, steering_mode, frames, cruise_enabled=True):
 class TestB5bStalkDecoding(OpenpilotTestCase):
   @parameterized.expand([(REMAIN_ACTIVE,), (PAUSE,)], names=["mode"])
   def test_up_1_with_acc_on_emits_lkas_after_lookahead(self, monkeypatch, mode):
-    events = _stalk_events(monkeypatch, mode, [IDLE, UP_1, UP_1, IDLE])
-    # frame of UP_1: held back one frame in case this is a sweep to UP_2; next frame: press; back to idle: release
-    assert events == [[], [], [(ButtonType.lkas, True)], [(ButtonType.lkas, False)]]
+    events = _stalk_events(monkeypatch, mode, [IDLE, UP_1, UP_1, IDLE, IDLE])
+    # Release-edge UP_1: held frames emit nothing; clean release (1 -> 0) emits press, next tick releases
+    assert events == [[], [], [], [(ButtonType.lkas, True)], [(ButtonType.lkas, False)]]
 
   def test_disengage_mode_suppresses_lkas_with_acc_on(self, monkeypatch):
     # DISENGAGE + ACC on: the press only cancels ACC natively, MADS must not toggle
-    events = _stalk_events(monkeypatch, DISENGAGE, [IDLE, UP_1, UP_1, IDLE])
+    events = _stalk_events(monkeypatch, DISENGAGE, [IDLE, UP_1, UP_1, IDLE, IDLE])
     assert all((ButtonType.lkas, True) not in f for f in events)
 
   @parameterized.expand([(REMAIN_ACTIVE,), (PAUSE,), (DISENGAGE,)], names=["mode"])
   def test_sweep_through_to_up_2_never_emits_lkas(self, monkeypatch, mode):
     # B3 under B5b conditions: UP_1 transit on the way to UP_2 must not toggle MADS
-    events = _stalk_events(monkeypatch, mode, [IDLE, UP_1, UP_2, UP_2, IDLE])
+    events = _stalk_events(monkeypatch, mode, [IDLE, UP_1, UP_2, UP_2, UP_1, IDLE, IDLE])
     assert all((ButtonType.lkas, True) not in f for f in events)
     assert (ButtonType.altButton2, True) in events[2]
 

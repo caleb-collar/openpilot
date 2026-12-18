@@ -272,47 +272,53 @@ class TestGaryPilotRivianSettings(OpenpilotTestCase):
       def get_bool(self, key, block=False):
         return False
 
-    cp = SimpleNamespace(vl={"VDM_AdasSts": {"VDM_UserAdasRequest": 1}})
+    cp_up1 = SimpleNamespace(vl={"VDM_AdasSts": {"VDM_UserAdasRequest": 1}})
+    cp_idle = SimpleNamespace(vl={"VDM_AdasSts": {"VDM_UserAdasRequest": 0}})
 
-    # 1. With ACC engaged (cruiseState.enabled = True):
+    # 1. With ACC engaged (cruiseState.enabled = True): release-edge UP_1 (1 -> 0) fires configured action
     ret_on = structs.CarState()
+    ret_on.gearShifter = structs.CarState.GearShifter.drive
     ret_on.cruiseState.enabled = True
 
     # Action 0: MADS Toggle -> ButtonType.lkas
     ext0 = CarStateExt(CP, CP_SP)
     ext0.params = FakeParams(0)
     ext0._refresh_params()
-    ext0.update_stalk_controls(ret_on, {Bus.pt: cp})
-    evs = ext0.update_stalk_controls(ret_on, {Bus.pt: cp})
-    assert any(be.type == ButtonType.lkas and be.pressed for be in evs)
+    assert ext0.update_stalk_controls(ret_on, {Bus.pt: cp_up1}) == []
+    evs = ext0.update_stalk_controls(ret_on, {Bus.pt: cp_idle})
+    assert [(be.type, be.pressed) for be in evs] == [(ButtonType.lkas, True)]
+    rel = ext0.update_stalk_controls(ret_on, {Bus.pt: cp_idle})
+    assert [(be.type, be.pressed) for be in rel] == [(ButtonType.lkas, False)]
 
     # Action 1: Cancel ACC -> ButtonType.cancel
     ext1 = CarStateExt(CP, CP_SP)
     ext1.params = FakeParams(1)
     ext1._refresh_params()
-    ext1.update_stalk_controls(ret_on, {Bus.pt: cp})
-    evs = ext1.update_stalk_controls(ret_on, {Bus.pt: cp})
-    assert any(be.type == ButtonType.cancel and be.pressed for be in evs)
+    assert ext1.update_stalk_controls(ret_on, {Bus.pt: cp_up1}) == []
+    evs = ext1.update_stalk_controls(ret_on, {Bus.pt: cp_idle})
+    assert [(be.type, be.pressed) for be in evs] == [(ButtonType.cancel, True)]
     assert not any(be.type == ButtonType.lkas for be in evs)
 
     # Action 2: Disengage All -> ButtonType.cancel + ButtonType.altButton2 (even in DISENGAGE steering mode 2)
     ext2 = CarStateExt(CP, CP_SP)
     ext2.params = FakeParams(2, steering_mode=2)
     ext2._refresh_params()
-    ext2.update_stalk_controls(ret_on, {Bus.pt: cp})
-    evs = ext2.update_stalk_controls(ret_on, {Bus.pt: cp})
+    assert ext2.update_stalk_controls(ret_on, {Bus.pt: cp_up1}) == []
+    evs = ext2.update_stalk_controls(ret_on, {Bus.pt: cp_idle})
     assert any(be.type == ButtonType.cancel and be.pressed for be in evs)
     assert any(be.type == ButtonType.altButton2 and be.pressed for be in evs)
 
     # 2. With ACC off (cruiseState.enabled = False): UP_1 must always emit ButtonType.lkas (Mode B MADS toggle)
     ret_off = structs.CarState()
+    ret_off.gearShifter = structs.CarState.GearShifter.drive
+    ret_off.vEgo = 10.0
     ret_off.cruiseState.enabled = False
     for action in (0, 1, 2):
       ext_off = CarStateExt(CP, CP_SP)
       ext_off.params = FakeParams(action)
       ext_off._refresh_params()
-      ext_off.update_stalk_controls(ret_off, {Bus.pt: cp})
-      evs_off = ext_off.update_stalk_controls(ret_off, {Bus.pt: cp})
+      assert ext_off.update_stalk_controls(ret_off, {Bus.pt: cp_up1}) == []
+      evs_off = ext_off.update_stalk_controls(ret_off, {Bus.pt: cp_idle})
       assert [(be.type, be.pressed) for be in evs_off] == [(ButtonType.lkas, True)]
 
   def test_rivian_speed_click_step_delta(self):
@@ -391,16 +397,18 @@ class TestGaryPilotRivianSettings(OpenpilotTestCase):
     ext_light.params = FakeParams(0)
     ext_light._refresh_params()
     assert ext_light.steer_override_sensitivity == 0
-    assert ext_light.steer_driver_allowance == 75
-    assert ext_light.steer_driver_pressed_threshold == 0.75
+    assert ext_light.steer_driver_allowance == 60
+    assert ext_light.steer_driver_pressed_threshold == 0.65
+    assert ext_light.steer_torsion_threshold == 2.0
 
     # Standard (1)
     ext_std = CarStateExt(CP, CP_SP)
     ext_std.params = FakeParams(1)
     ext_std._refresh_params()
     assert ext_std.steer_override_sensitivity == 1
-    assert ext_std.steer_driver_allowance == 100
-    assert ext_std.steer_driver_pressed_threshold == 1.00
+    assert ext_std.steer_driver_allowance == 80
+    assert ext_std.steer_driver_pressed_threshold == 0.85
+    assert ext_std.steer_torsion_threshold == 2.5
 
     # Firm (2)
     ext_firm = CarStateExt(CP, CP_SP)
@@ -409,6 +417,7 @@ class TestGaryPilotRivianSettings(OpenpilotTestCase):
     assert ext_firm.steer_override_sensitivity == 2
     assert ext_firm.steer_driver_allowance == 100  # Capped at Panda safety limit of 100
     assert ext_firm.steer_driver_pressed_threshold == 1.00
+    assert ext_firm.steer_torsion_threshold == 3.0
 
     # Verify ExternalController uses CS.steer_driver_allowance and clamps to Panda safety limit (100)
     class MockCS:
@@ -455,23 +464,22 @@ class TestGaryPilotRivianSettings(OpenpilotTestCase):
         self.vl = {"VDM_AdasSts": {"VDM_UserAdasRequest": val}}
 
     ret = structs.CarState.new_message()
+    ret.gearShifter = structs.CarState.GearShifter.drive
     ret.cruiseState.enabled = True
 
-    # Frame 1: Stalk hits UP_1 detent (vdm = 1)
+    # Frame 1: Stalk hits UP_1 detent (vdm = 1): gesture starts, nothing emitted until a clean release
     parsers_1 = {"pt": MockParser(1)}
     events_1 = ext.update_stalk_controls(ret, parsers_1)
-    # In frame 1, UP_1 is pending (lookahead to see if it sweeps to UP_2)
     assert len(events_1) == 0
-    assert ext._lkas_pending is True
-    assert ext._up1_pressed is False
+    assert ext._up1_gesture_valid is True
+    assert ext._up1_release_types == []
 
     # Frame 2: Stalk advances to UP_2 detent (vdm = 2)
     parsers_2 = {"pt": MockParser(2)}
     events_2 = ext.update_stalk_controls(ret, parsers_2)
-    # Must emit ONLY altButton2 (pressed=True) for UP_2
-    # Must NOT emit cancel(pressed=False) or altButton2(pressed=False)
-    assert ext._lkas_pending is False
-    assert ext._up1_pressed is False
+    # Must emit ONLY altButton2 (pressed=True) for UP_2; the UP_1 gesture is aborted
+    assert ext._up1_gesture_valid is False
+    assert ext._up1_release_types == []
     assert len(events_2) == 1
     assert events_2[0].type == structs.CarState.ButtonEvent.Type.altButton2
     assert events_2[0].pressed is True
@@ -504,21 +512,24 @@ class TestGaryPilotRivianSettings(OpenpilotTestCase):
         self.vl = {"VDM_AdasSts": {"VDM_UserAdasRequest": val}}
 
     ret = structs.CarState.new_message()
+    ret.gearShifter = structs.CarState.GearShifter.drive
     ret.cruiseState.enabled = True
 
-    # Frame 1: vdm = 1
-    ext.update_stalk_controls(ret, {"pt": MockParser(1)})
-    # Frame 2: vdm = 1 (held at UP_1 detent, lookahead resolves)
-    ev2 = ext.update_stalk_controls(ret, {"pt": MockParser(1)})
-    assert len(ev2) == 2  # cancel and altButton2 for Action 2
-    assert all(e.pressed for e in ev2)
-    assert ext._up1_pressed is True
+    # Frame 1-2: vdm = 1 held at the UP_1 detent: nothing emitted yet (release-edge trigger)
+    assert ext.update_stalk_controls(ret, {"pt": MockParser(1)}) == []
+    assert ext.update_stalk_controls(ret, {"pt": MockParser(1)}) == []
 
-    # Frame 3: vdm = 0 (released)
+    # Frame 3: vdm = 0 (clean release) emits the configured action presses
     ev3 = ext.update_stalk_controls(ret, {"pt": MockParser(0)})
-    assert len(ev3) == 2
-    assert all(not e.pressed for e in ev3)
-    assert ext._up1_pressed is False
+    assert len(ev3) == 2  # cancel and altButton2 for Action 2
+    assert all(e.pressed for e in ev3)
+    assert len(ext._up1_release_types) == 2
+
+    # Frame 4: next tick releases the buttons
+    ev4 = ext.update_stalk_controls(ret, {"pt": MockParser(0)})
+    assert len(ev4) == 2
+    assert all(not e.pressed for e in ev4)
+    assert ext._up1_release_types == []
 
   def test_virtual_params_cross_process_cache_invalidation(self):
     """Virtual param cache must invalidate when file on disk is modified by another process."""

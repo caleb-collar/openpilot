@@ -20,10 +20,21 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
   - **Chassis stability & ESC faults (`ESP_Esp_Active`/`Abs`/`Tsm` -> `espActive`; `ESP_Partial_Mode == 2` / `ESP_FaultLamp_*` -> `espDisabled` + `carFaultedNonCritical`)**: Refuse engagement (`NO_ENTRY`), trigger openpilot `SOFT_DISABLE` (3 s), and immediately disable MADS lateral via `lkasDisable` in `car_specific.py` (including in MADS-only mode).
   - **Electronic Parking Brake (`ESP_EpbStatus` -> `parkingBrake`) & Stock FCW (`ACM_AebRequest.ACM_WarnLevel` -> `stockFcw`)**: `parkingBrake` refuses engagement (`NO_ENTRY`), disables openpilot (`USER_DISABLE`), and pauses MADS (`State.paused` via `silentParkBrake`); `stockFcw` is logged as telemetry-only (`EventName.stockFcw` maps to `{}` in `events.py`, while `stockAeb` remains `IMMEDIATE_DISABLE` + `NO_ENTRY`).
 - **Regen & Brake-Blending Longitudinal Control (`longitudinal_ext.py`, `carcontroller.py`, `brands/rivian.py`)**: Incorporates Bosch iBooster force-blending (`ESPiB3_ForceBlendingActive`), hydraulic brake torque (`ESP_BrkTrq`), live VDM front/rear regen saturation (`VDM_Torque_Front/Rear`), and Drag Torque Control regen slip (`ESP_Dtc_Active`) to smooth comfort-band deceleration transitions while bypassing shaping for urgent/emergency braking (`<= -1.5 m/s^2`), standstill hold/launch, and direct release from urgent braking to `>= 0.0 m/s^2` (with upward comfort release anchored at `-1.5 m/s^2` and shaped accel reported in `new_actuators.accel`). Configurable via `RivianRegenBlendingControl` virtual param in on-device UI and Sunnylink.
+- **Stalk `UP_1` Release-Edge Tap & PRNDL Drive Gate (`rivian.h`, `declarations.h`, `carstate_ext.py`)**: `UP_1` now fires the MADS toggle (and the configured ACC action) only on a clean release (`1 -> 0`) within 20 `VDM_AdasSts` frames (400 ms at 50 Hz), in both panda safety (new `SafetyState` fields `rivian_up1_frames`, `rivian_up1_gesture_valid`, `rivian_in_drive`) and Python. A multi-frame Drive -> Reverse sweep through `UP_1` into `UP_2` (and any hold > 400 ms, e.g. shifting into Neutral) can no longer toggle MADS. Requires `VDM_Prndl_Status == Drive` and `VDM_Prndl_Request in {No_Req, Drive}`; leaving Drive mid-hold aborts the gesture. Python also suppresses `UP_1` when ACC is off, `gasPressed`, and `vEgo < 2.5 m/s` (low-speed quick-shift guard); cancelling an engaged ACC is never blocked.
+- **Neutral Gear Disengage (`car_specific.py`)**: Shifting to Neutral now emits two-frame `lkasDisable` and suppresses `pcmEnable`, matching Park and Reverse, so MADS is never trapped in `paused`.
+- **Differentiated Steering Firmness Profiles (`carstate_ext.py`, `ext_controller.py`)**: Light / Standard (default) / Firm now use driver allowance / pressed threshold / torsion hands-on threshold of `60 / 0.65 Nm / 2.0 Nm`, `80 / 0.85 Nm / 2.5 Nm`, and `100 / 1.00 Nm / 3.0 Nm` (never above the panda limit of 100). `ExternalController._update_hands_on` honors `CS.steer_torsion_threshold`.
+- **Comma 4 (`mici`) `rivian` Settings Panel (`mici/layouts/rivian.py`, `mici/layouts/settings.py`)**: New `Settings -> rivian` carousel tile with steering firmness, stalk UP_1 action, MADS, MADS on brake, thumbpad step, regen blending, wheelbase compensation/gain, and a live hardware summary card. Param widgets resolve non-zero virtual-param defaults correctly (stock `BigMultiParamToggle` read an unset `RivianSteerOverrideSensitivity` as Light instead of Standard).
+- **7-Signal `RivianHarnessStatus` (`helpers.py`, `card.py`, `brands/rivian.py`)**: Telemetry now also reports BSM and Factory Camera TSR.
+- **Rebuilt `panda_h7`/`body_h7` firmware** for the release-edge `UP_1` and PRNDL safety changes.
+
+### Changed
+
+- `VehicleLayout.get_brand()` falls back to `rivian` when no platform bundle or live car is set (GaryPilot is Rivian-only).
 
 ### Fixed
 
 - **Sunnylink `RivianSteerOverrideSensitivity` Enablement (`vehicle.yaml`)**: Removed stray `toyota_tss2` capability rule that disabled `RivianSteerOverrideSensitivity` on Rivian vehicles in Sunnylink.
+- **Documentation drift after Openpilot 1.0**: README no longer references the retired DEC, documents the new stalk/firmness/diagnostics behavior, and drops stale source line anchors; Sunnylink Rivian descriptions updated.
 
 ## [0.4.0] - 2026-12-17
 

@@ -2402,13 +2402,13 @@
           "key": "RivianHarnessStatus",
           "widget": "info",
           "title": "Hardware & Harness Diagnostics",
-          "description": "Live status of Rivian model/wheelbase, lateral and longitudinal CAN harnesses, radar forwarding, and platform generation."
+          "description": "Live status of Rivian model/wheelbase, lateral and longitudinal CAN harnesses, radar forwarding, platform generation, blind-spot monitoring, and factory camera traffic sign recognition."
         },
         {
           "key": "RivianStalkUp1Action",
           "widget": "multiple_button",
           "title": "Stalk UP_1 Tap Action",
-          "description": "Configure the action when flicking the gear stalk up to UP_1: toggle MADS lateral steering, cancel factory ACC/longitudinal, or disengage both.",
+          "description": "Configure the action when flicking the gear stalk up to UP_1 (a clean tap released within 400 ms, in Drive): toggle MADS lateral steering, cancel factory ACC/longitudinal, or disengage both. With ACC off, UP_1 always toggles MADS.",
           "options": [
             {
               "value": 0,
@@ -2454,7 +2454,7 @@
           "key": "RivianSteerOverrideSensitivity",
           "widget": "multiple_button",
           "title": "Driver Override Sensitivity",
-          "description": "Adjust steering resistance threshold before openpilot yields to driver intervention. Light allows effortless steering override; Firm holds the lane more rigidly against minor steering touches.",
+          "description": "Adjust steering resistance before openpilot yields to driver intervention. Light allows effortless steering override; Standard is balanced; Firm holds the lane more rigidly against minor steering touches (never above the panda driver torque limit).",
           "options": [
             {
               "value": 0,

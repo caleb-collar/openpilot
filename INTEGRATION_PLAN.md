@@ -17,6 +17,7 @@
 ## Status & Next Step (for a fresh session)
 
 * **Done:** Rebased onto Openpilot 1.0 / `sunnypilot v2026.003.000` (`09abaafb52`), ported all XNOR `rx-master` (`6ed38582f9`) improvements, ported all GaryPilot Rivian features (gear-stalk MADS, PRNDL CAN ignition, vehicle safety gate, 6-card Vehicle tab, `raylib_nb` Outrun screensaver, Sunnylink schema, `InitialCruiseSpeedKph`), and updated CI/firmware tooling for `panda_h7` + `body_h7`, nanobind `msgq._ipc`, dual-copy `SafetyState`, and 100% line/branch/mutation safety gates.
+* **Since the 1.0 rebase (see `FORK_CHANGELOG.md` `[Unreleased]`):** factory camera TSR (`0x370`) into Speed Limit Control, severe EPAS/ESP fault handling, regen/brake-blending shaping, release-edge `UP_1` with a PRNDL Drive gate (panda + Python) and Neutral disengage, Light/Standard/Firm steering firmness profiles, and the Comma 4 `Settings -> rivian` panel.
 * **Setup for a fresh clone:** install `uv` (see `fork/README.md`), then `fork/scripts/safety_tests.sh --quick` and `fork/scripts/build_firmware.sh --verify`.
 
 ## Decision Log
