@@ -3,6 +3,7 @@ from opendbc.can import CANPacker
 from opendbc.car import Bus
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.rivian.ext_controller import ExternalController, get_safety_CP  # noqa: F401
+from opendbc.car.rivian.longitudinal_ext import RivianLongitudinalBlender
 from opendbc.car.rivian.riviancan import create_angle_steering, create_lka_steering, create_longitudinal, create_wheel_touch, create_adas_status, \
                                          create_acm_status
 from opendbc.car.rivian.values import CarControllerParams, RivianFlags
@@ -22,6 +23,7 @@ class CarController(CarControllerBase, MadsCarController):
     # set by card: False while selfdrived has a NO_ENTRY event (openpilot would refuse to engage)
     self.openpilot_engageable = True
     self.erc = ExternalController()
+    self.long_blender = RivianLongitudinalBlender()
 
   def update(self, CC, CC_SP, CS, now_nanos):
     MadsCarController.update_mads(self, CC, CC_SP, CS)
@@ -58,10 +60,21 @@ class CarController(CarControllerBase, MadsCarController):
       self.cancel_frames = 0
 
     # Longitudinal control
+    accel = 0.0
     if self.CP.openpilotLongitudinalControl:
       # CC.enabled lags the ACM clearing its feature status by the selfdrived/controlsd round trip
       long_enabled = CC.enabled and CS.out.cruiseState.enabled
       accel = float(np.clip(actuators.accel, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX)) if long_enabled else 0.0
+      accel = self.long_blender.update(
+        accel,
+        long_enabled,
+        getattr(CS, "brake_blending_state", 0),
+        getattr(CS, "esp_brake_torque", 0.0),
+        getattr(CS, "esp_dtc_active", False),
+        getattr(CS, "regen_saturated", False),
+        enabled=getattr(CS, "regen_blending_enabled", True),
+        standstill=bool(CS.out.standstill or CS.out.cruiseState.standstill),
+      )
       # a rejected frame never reached the bus, resend its counter if nothing newer went out
       resend = CS.long_cmd_rejected_updated and CS.long_cmd_rejected_counter == self.long_cmd_counter % 15
       if not resend:
@@ -84,6 +97,7 @@ class CarController(CarControllerBase, MadsCarController):
     new_actuators.torque = apply_torque / steer_max
     new_actuators.torqueOutputCan = apply_torque
     new_actuators.steeringAngleDeg = self.erc.apply_angle_last
+    new_actuators.accel = accel
 
     self.frame += 1
     return new_actuators, can_sends

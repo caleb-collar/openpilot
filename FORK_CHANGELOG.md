@@ -12,6 +12,19 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 
 ## [Unreleased]
 
+### Added
+
+- **Factory Camera Traffic Sign Recognition (`ACM_tsrCmd`, `0x370` on `Bus.adas` / bus 1) -> Sunnypilot Speed Limit Control**: Fingerprint-gated (`RivianFlagsSP.HAS_TSR`) decoding of `ACM_tsrSpdDisClsMain` and `ACM_tsrStatus` with `Cluster_Unit` MPH/KPH conversion into `CarStateSP.speedLimit` for Sunnypilot's `SpeedLimitResolver`, plus a live **Factory Camera TSR** diagnostic card in the Rivian Vehicle settings tab.
+- **Severe Steering & Chassis Safety Fault Handling (`carstate.py`, `car_specific.py`, `values.py`)**:
+  - **Immediate disable (`IMMEDIATE_DISABLE` + `NO_ENTRY` for openpilot and MADS, plus `lkasDisable`)**: `EPAS_EacStatus == 4`, true hardware/correlation/plausibility `SEVERE_EPAS_EAC_ERROR_CODES` (`4, 10, 13` immediately when EAC is active or after 0.5 s persistence while inactive), `EPAS_SteeringFault`, `EPAS_SteeringReduced`, `H_CAN_EPSS_ToiFlt`, `EPAS_StcFault`, `EPAS_InternalSasQ`, dual-ECU `EPASP_Status`/`EPASS_Status` faults, uncalibrated/out-of-spec `SAS_Status`, and `RCM_Status_DETECT_CRUSH`. Transient `0x110` transport codes (`7, 8, 9`) remain `steerFaultTemporary` when EAC is active so `ExternalController`'s angle-to-torque fallback recovers cleanly; driver override (`12`) remains cleanly separated (`steeringDisengage`).
+  - **Chassis stability & ESC faults (`ESP_Esp_Active`/`Abs`/`Tsm` -> `espActive`; `ESP_Partial_Mode == 2` / `ESP_FaultLamp_*` -> `espDisabled` + `carFaultedNonCritical`)**: Refuse engagement (`NO_ENTRY`), trigger openpilot `SOFT_DISABLE` (3 s), and immediately disable MADS lateral via `lkasDisable` in `car_specific.py` (including in MADS-only mode).
+  - **Electronic Parking Brake (`ESP_EpbStatus` -> `parkingBrake`) & Stock FCW (`ACM_AebRequest.ACM_WarnLevel` -> `stockFcw`)**: `parkingBrake` refuses engagement (`NO_ENTRY`), disables openpilot (`USER_DISABLE`), and pauses MADS (`State.paused` via `silentParkBrake`); `stockFcw` is logged as telemetry-only (`EventName.stockFcw` maps to `{}` in `events.py`, while `stockAeb` remains `IMMEDIATE_DISABLE` + `NO_ENTRY`).
+- **Regen & Brake-Blending Longitudinal Control (`longitudinal_ext.py`, `carcontroller.py`, `brands/rivian.py`)**: Incorporates Bosch iBooster force-blending (`ESPiB3_ForceBlendingActive`), hydraulic brake torque (`ESP_BrkTrq`), live VDM front/rear regen saturation (`VDM_Torque_Front/Rear`), and Drag Torque Control regen slip (`ESP_Dtc_Active`) to smooth comfort-band deceleration transitions while bypassing shaping for urgent/emergency braking (`<= -1.5 m/s^2`), standstill hold/launch, and direct release from urgent braking to `>= 0.0 m/s^2` (with upward comfort release anchored at `-1.5 m/s^2` and shaped accel reported in `new_actuators.accel`). Configurable via `RivianRegenBlendingControl` virtual param in on-device UI and Sunnylink.
+
+### Fixed
+
+- **Sunnylink `RivianSteerOverrideSensitivity` Enablement (`vehicle.yaml`)**: Removed stray `toyota_tss2` capability rule that disabled `RivianSteerOverrideSensitivity` on Rivian vehicles in Sunnylink.
+
 ## [0.4.0] - 2026-12-17
 
 ### Added

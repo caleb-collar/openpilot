@@ -45,6 +45,8 @@ class CarStateExt:
     self.steer_driver_allowance = 100
     self.steer_driver_pressed_threshold = 1.0
     self.initial_cruise_speed_kph = 40.0
+    self.regen_blending_enabled = True
+    self.tsr_speed_limit = 0.0
 
     # lazy openpilot imports: opendbc must stay importable standalone (safety test suite)
     from openpilot.common.params import Params
@@ -90,6 +92,19 @@ class CarStateExt:
       self.initial_cruise_speed_kph = float(init_kph) if init_kph not in (None, "", b"") else 40.0
     except Exception:
       self.initial_cruise_speed_kph = 40.0
+
+    try:
+      blend_val = self.params.get("RivianRegenBlendingControl", return_default=True)
+      if blend_val is None or blend_val in ("", b""):
+        self.regen_blending_enabled = True
+      elif isinstance(blend_val, bool):
+        self.regen_blending_enabled = blend_val
+      elif isinstance(blend_val, (str, bytes)):
+        self.regen_blending_enabled = blend_val not in ("0", b"0", "false", "False", b"false", b"False")
+      else:
+        self.regen_blending_enabled = bool(blend_val)
+    except Exception:
+      self.regen_blending_enabled = True
 
     if sensitivity == 0:
       self.steer_driver_allowance = 75
@@ -229,7 +244,33 @@ class CarStateExt:
 
     return button_events
 
-  def update_ext(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser]) -> None:
+  def update_speed_limit(self, ret_sp: structs.CarStateSP, can_parsers: dict[StrEnum, CANParser]) -> float:
+    if not (self.CP_SP.flags & RivianFlagsSP.HAS_TSR):
+      ret_sp.speedLimit = 0.0
+      self.tsr_speed_limit = 0.0
+      return 0.0
+
+    cp_adas = can_parsers[Bus.adas]
+    tsr = cp_adas.vl["ACM_tsrCmd"]
+    tsr_status = int(tsr["ACM_tsrStatus"])
+    raw_speed = int(tsr["ACM_tsrSpdDisClsMain"])
+    metric = cp_adas.vl["Cluster"]["Cluster_Unit"] == 0
+    max_valid_speed = 200 if metric else 120
+
+    # ACM_tsrStatus: 0=Valid, 1=Invalid/Failure, 2=Temp_Unavailable
+    # ACM_tsrSpdDisClsMain: 0=No_Recognition, 253=Unlimited, 254=Reserved, 255=Invalid
+    if tsr_status == 0 and 1 <= raw_speed <= max_valid_speed:
+      conversion = CV.KPH_TO_MS if metric else CV.MPH_TO_MS
+      speed_limit = float(raw_speed * conversion)
+    else:
+      speed_limit = 0.0
+
+    ret_sp.speedLimit = speed_limit
+    self.tsr_speed_limit = speed_limit
+    return speed_limit
+
+  def update_ext(self, ret: structs.CarState, can_parsers: dict[StrEnum, CANParser],
+                 ret_sp: structs.CarStateSP | None = None) -> None:
     self.frame += 1
     if self.frame % 100 == 0 and (time.monotonic() - self._last_param_refresh) >= 1.0:
       self._refresh_params()
@@ -240,6 +281,9 @@ class CarStateExt:
 
     button_events.extend(self.update_stalk_controls(ret, can_parsers))
     ret.buttonEvents = button_events
+
+    if ret_sp is not None:
+      self.update_speed_limit(ret_sp, can_parsers)
 
   @staticmethod
   def get_parser(CP, CP_SP) -> dict[StrEnum, CANParser]:

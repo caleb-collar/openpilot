@@ -41,6 +41,7 @@ VIRTUAL_PARAMS: dict[bytes, tuple[ParamKeyType, ParamKeyFlag, bytes]] = {
   b"RivianStalkUp1Action": (ParamKeyType.INT, ParamKeyFlag.PERSISTENT | ParamKeyFlag.BACKUP, b"0"),
   b"RivianSpeedClickStep": (ParamKeyType.INT, ParamKeyFlag.PERSISTENT | ParamKeyFlag.BACKUP, b"0"),
   b"RivianSteerOverrideSensitivity": (ParamKeyType.INT, ParamKeyFlag.PERSISTENT | ParamKeyFlag.BACKUP, b"1"),
+  b"RivianRegenBlendingControl": (ParamKeyType.BOOL, ParamKeyFlag.PERSISTENT | ParamKeyFlag.BACKUP, b"1"),
   b"OfftrackCompensationEnabled": (ParamKeyType.BOOL, ParamKeyFlag.PERSISTENT | ParamKeyFlag.BACKUP, b"0"),
   b"OfftrackCompensationGain": (ParamKeyType.FLOAT, ParamKeyFlag.PERSISTENT | ParamKeyFlag.BACKUP, b"0.5"),
 }
