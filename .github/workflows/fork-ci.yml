@@ -4,7 +4,7 @@ name: fork-ci
 # after the branch root (the upstream xnor rx-dev prebuilt), so upstream content is never linted.
 on:
   push:
-    branches: [GaryPilot, r1-dev, 'feat/**', 'fix/**', 'sync/**']
+    branches: [GaryPilot, 'feat/**', 'fix/**', 'sync/**']
   pull_request:
   workflow_dispatch:
 
@@ -118,7 +118,7 @@ jobs:
     name: Panda firmware reproducible from sources
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    # Strict on r1-dev, the device branch, sync branches, and PRs. Advisory on feat/fix branches,
+    # Strict on the device branch, sync branches, and PRs. Advisory on feat/fix branches,
     # where safety sources may be ahead of the final build(panda) commit (plan Phase 4).
     continue-on-error: ${{ startsWith(github.ref, 'refs/heads/feat/') || startsWith(github.ref, 'refs/heads/fix/') }}
     steps:
