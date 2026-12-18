@@ -5,7 +5,7 @@
 | Field | Value |
 |---|---|
 | Plan revision | 3.0 (2026-12-17) |
-| Target | `caleb-collar/openpilot` @ `GaryPilot` (developed on `sync/op1.0-sunnypilot-20261217`) |
+| Target | `caleb-collar/openpilot` @ `GaryPilot` (Openpilot 1.0 rebase developed on `sync/op1.0-sunnypilot-20261217`, since merged and deleted) |
 | Upstream base | `sunnypilot/sunnypilot` @ `staging` → `09abaafb52` (`sunnypilot v2026.003.000` / Openpilot 1.0 prebuilt) |
 | Rivian angle/geometry reference | `xnor-tech/openpilot` @ `rx-master` → `6ed38582f9` (VIN geometry, off-tracking compensation, crawl smoothing, ACM guard, Comma 4 lateral-mode HUD) |
 | Feature source (prebuilt) | `AdventurePilotDev/openpilot` @ `stg-a` → `f5e525279` |
@@ -16,8 +16,9 @@
 
 ## Status & Next Step (for a fresh session)
 
-* **Done:** Rebased onto Openpilot 1.0 / `sunnypilot v2026.003.000` (`09abaafb52`), ported all XNOR `rx-master` (`6ed38582f9`) improvements, ported all GaryPilot Rivian features (gear-stalk MADS, PRNDL CAN ignition, vehicle safety gate, 6-card Vehicle tab, `raylib_nb` Outrun screensaver, Sunnylink schema, `InitialCruiseSpeedKph`), and updated CI/firmware tooling for `panda_h7` + `body_h7`, nanobind `msgq._ipc`, dual-copy `SafetyState`, and 100% line/branch/mutation safety gates.
-* **Since the 1.0 rebase (see `FORK_CHANGELOG.md` `[Unreleased]`):** factory camera TSR (`0x370`) into Speed Limit Control, severe EPAS/ESP fault handling, regen/brake-blending shaping, release-edge `UP_1` with a PRNDL Drive gate (panda + Python) and Neutral disengage, Light/Standard/Firm steering firmness profiles, and the Comma 4 `Settings -> rivian` panel.
+* **Done:** Rebased onto Openpilot 1.0 / `sunnypilot v2026.003.000` (`09abaafb52`), ported all XNOR `rx-master` (`6ed38582f9`) improvements, ported all GaryPilot Rivian features (gear-stalk MADS, PRNDL CAN ignition, vehicle safety gate, 7-card Vehicle tab, `raylib_nb` Outrun screensaver, Sunnylink schema, `InitialCruiseSpeedKph`), and updated CI/firmware tooling for `panda_h7` + `body_h7`, nanobind `msgq._ipc`, dual-copy `SafetyState`, and 100% line/branch/mutation safety gates.
+* **Since the 1.0 rebase (merged and released as `r1-v0.5.0`, see `FORK_CHANGELOG.md`):** factory camera TSR (`0x370`) into Speed Limit Control, severe EPAS/ESP fault handling, regen/brake-blending shaping, release-edge `UP_1` with a PRNDL Drive gate (panda + Python) and Neutral disengage, Light/Standard/Firm steering firmness profiles, and the Comma 4 `Settings -> rivian` panel.
+* **Next step:** on-road validation of the `r1-v0.5.0` stalk/firmness/Comma 4 changes (checklist in the release notes); none of it has been driven on a car yet.
 * **Setup for a fresh clone:** install `uv` (see `fork/README.md`), then `fork/scripts/safety_tests.sh --quick` and `fork/scripts/build_firmware.sh --verify`.
 
 ## Decision Log
@@ -355,7 +356,7 @@ git rebase -i --onto upstream/rx-dev "$old_base"   # mark the final build(panda)
 
 * **Conventional Commits** for every fork commit (enforced by hook and CI). Types: `feat fix docs style refactor perf test build ci chore revert`. Common scopes: `rivian`, `safety`, `mads`, `panda`, `sync`, `docs`, `ci`. Full guide: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 * `GaryPilot` is the **device branch**: installed cars auto-update from it. Only verified work lands there.
-* Develop on `feat/<topic>` / `fix/<topic>` branches, or on the integration branch `r1-dev`. Promote to `GaryPilot` by fast-forward only after the Phase 5 matrix passes.
+* Develop on `feat/<topic>` / `fix/<topic>` branches, (the legacy `r1-dev` integration branch is archived as the `archive/r1-dev` tag). Promote to `GaryPilot` by fast-forward only after the Phase 5 matrix passes.
 * History stays linear (rebase, no merge commits). The firmware artifact commit is always last.
 * Every user-visible change gets a `FORK_CHANGELOG.md` entry under `[Unreleased]`.
 

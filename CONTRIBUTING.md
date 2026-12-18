@@ -84,7 +84,7 @@ The upstream prebuilt root commit (`openpilot rx-dev prebuilt`) is exempt. CI on
 ## Branches
 
 * `GaryPilot` is the **device branch**. Installed cars auto-update from it. Only promote verified work, by fast-forward.
-* Develop on `feat/<topic>` / `fix/<topic>` (or the `r1-dev` integration branch). Keep history linear (rebase, no merges).
+* Develop on `feat/<topic>` / `fix/<topic>` (the legacy `r1-dev` branch is archived as the `archive/r1-dev` tag). Keep history linear (rebase, no merges).
 * The panda firmware rebuild is always a single, final `build(panda): ...` commit (see the plan, Phase 4 / Phase 8).
 
 ## Hard rules for this prebuilt branch

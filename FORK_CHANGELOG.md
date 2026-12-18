@@ -29,6 +29,7 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 
 ### Changed
 
+- Removed the deleted `r1-dev` branch from `fork-ci` triggers; the legacy line is archived as the `archive/r1-dev` tag.
 - `VehicleLayout.get_brand()` falls back to `rivian` when no platform bundle or live car is set (GaryPilot is Rivian-only).
 
 ### Fixed
