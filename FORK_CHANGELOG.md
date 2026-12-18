@@ -12,6 +12,8 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-18
+
 ### Added
 
 - **Factory Camera Traffic Sign Recognition (`ACM_tsrCmd`, `0x370` on `Bus.adas` / bus 1) -> Sunnypilot Speed Limit Control**: Fingerprint-gated (`RivianFlagsSP.HAS_TSR`) decoding of `ACM_tsrSpdDisClsMain` and `ACM_tsrStatus` with `Cluster_Unit` MPH/KPH conversion into `CarStateSP.speedLimit` for Sunnypilot's `SpeedLimitResolver`, plus a live **Factory Camera TSR** diagnostic card in the Rivian Vehicle settings tab.
@@ -214,7 +216,8 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 - `uv.lock` restored to upstream (it had been silently re-locked by a local `uv run`); `check_invariants.sh` now pins it.
 - `ruff` lint in the screensaver (whitespace and long lines only; the AST is unchanged).
 
-[Unreleased]: https://github.com/caleb-collar/openpilot/compare/r1-v0.4.0...GaryPilot
+[Unreleased]: https://github.com/caleb-collar/openpilot/compare/r1-v0.5.0...GaryPilot
+[0.5.0]: https://github.com/caleb-collar/openpilot/compare/r1-v0.4.0...r1-v0.5.0
 [0.4.0]: https://github.com/caleb-collar/openpilot/compare/r1-v0.3.0...r1-v0.4.0
 [0.3.0]: https://github.com/caleb-collar/openpilot/compare/r1-v0.2.2...r1-v0.3.0
 [0.2.2]: https://github.com/caleb-collar/openpilot/compare/r1-v0.2.1...r1-v0.2.2
