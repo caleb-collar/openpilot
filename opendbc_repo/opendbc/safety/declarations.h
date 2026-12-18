@@ -356,6 +356,9 @@ typedef struct {
   // sunnypilot
   int gas_interceptor_prev;
   uint8_t rivian_prev_user_adas_request;
+  uint8_t rivian_up1_frames;
+  bool rivian_up1_gesture_valid;
+  bool rivian_in_drive;
 
   // MADS, see sunnypilot/mads.h
   ButtonState mads_button_press;

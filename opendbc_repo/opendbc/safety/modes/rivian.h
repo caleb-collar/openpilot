@@ -68,9 +68,16 @@ static void rivian_rx_hook(const CANPacket_t *msg) {
     UPDATE_VEHICLE_SPEED(speed * KPH_TO_MS);
   }
 
-  // Gas pressed and second speed source for variable torque limit
+  // Gas pressed, PRNDL drive gate, and second speed source for variable torque limit
   if (msg_matches(msg, 0x150U, 0U)) {
     safety.gas_pressed = (msg->data[3] | (msg->data[4] & 0xC0U)) != 0U;
+
+    const uint8_t prndl = msg->data[2] & 0xFU;
+    const uint8_t prndl_req = (msg->data[2] >> 4U) & 0xFU;
+    safety.rivian_in_drive = (prndl == 4U) && ((prndl_req == 0U) || (prndl_req == 4U));
+    if (!safety.rivian_in_drive) {
+      safety.rivian_up1_gesture_valid = false;
+    }
 
     // Disable controls if speeds from VDM and ESP ECUs are too far apart.
     float vdm_speed = (float)GET_BYTES_BE(msg, 5, 2) * 0.01f * KPH_TO_MS;
@@ -79,13 +86,35 @@ static void rivian_rx_hook(const CANPacket_t *msg) {
 
   // VDM_AdasSts: stalk position — used to manage MADS lateral state
   if (msg_matches(msg, 0x162U, 0U)) {
+    const uint8_t RIVIAN_UP1_MAX_TAP_FRAMES = 20U;  // 400 ms at 50 Hz
     const uint8_t user_adas_request = msg->data[7] & 0x7U;
+    bool up1_tap_released = false;
 
-    // UP_1 (value 1) is the MADS toggle gesture. Drive mads_button_press so
-    // the panda MADS state machine can grant controls_allowed_lateral for Mode B
-    // without requiring ACC to be active.
-    safety.mads_button_press = ((user_adas_request == 1U) && !safety.cruise_engaged_prev &&
-                                (safety.rivian_prev_user_adas_request != 2U)) ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
+    // UP_1 (value 1) is the MADS toggle gesture. Trigger only on a clean release
+    // (1 -> 0) within 400 ms while in Drive with ACC off, so sweeps to UP_2
+    // (Drive -> Reverse) or long holds into Neutral never pulse mads_button_press.
+    if (user_adas_request == 1U) {
+      if ((safety.rivian_prev_user_adas_request != 1U) && (safety.rivian_prev_user_adas_request != 2U) &&
+          !safety.cruise_engaged_prev && safety.rivian_in_drive) {
+        safety.rivian_up1_gesture_valid = true;
+        safety.rivian_up1_frames = 1U;
+      } else if (safety.rivian_up1_gesture_valid) {
+        if (safety.rivian_up1_frames < RIVIAN_UP1_MAX_TAP_FRAMES) {
+          safety.rivian_up1_frames += 1U;
+        } else {
+          safety.rivian_up1_gesture_valid = false;
+        }
+      } else {
+      }
+    } else {
+      if ((user_adas_request == 0U) && safety.rivian_up1_gesture_valid && !safety.cruise_engaged_prev) {
+        up1_tap_released = true;
+      }
+      safety.rivian_up1_gesture_valid = false;
+      safety.rivian_up1_frames = 0U;
+    }
+
+    safety.mads_button_press = up1_tap_released ? MADS_BUTTON_PRESSED : MADS_BUTTON_NOT_PRESSED;
     safety.rivian_prev_user_adas_request = user_adas_request;
   }
 

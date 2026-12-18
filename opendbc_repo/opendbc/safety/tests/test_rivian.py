@@ -100,9 +100,10 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest,
     self.__class__.cnt_brake += 1
     return self.packer.make_can_msg_safety("iBESP2", 0, values)
 
-  def _user_gas_msg(self, gas, speed=0, quality_flag=True):
+  def _user_gas_msg(self, gas, speed=0, quality_flag=True, prndl=4, prndl_req=0):
     values = {"VDM_AcceleratorPedalPosition": gas, "VDM_VehicleSpeed": speed * 3.6,
-              "VDM_PropStatus_Counter": self.cnt_speed_2 % 15, "VDM_VehicleSpeedQ": 1 if quality_flag else 0}
+              "VDM_PropStatus_Counter": self.cnt_speed_2 % 15, "VDM_VehicleSpeedQ": 1 if quality_flag else 0,
+              "VDM_Prndl_Status": prndl, "VDM_Prndl_Request": prndl_req}
     self.__class__.cnt_speed_2 += 1
     return self.packer.make_can_msg_safety("VDM_PropStatus", 0, values)
 
@@ -205,32 +206,146 @@ class TestRivianSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest,
       }
       self.assertTrue(self._tx(self.packer.make_can_msg_safety("SCCM_WheelTouch", 2, values)))
 
+  def test_enable_control_allowed_with_mads_button(self):
+    self._rx(self._user_gas_msg(0))
+    super().test_enable_control_allowed_with_mads_button()
+
+  def test_alt_exp_before_safety_mode_keeps_mads(self):
+    self.safety.set_mads_params(True, False, False)
+    self._reset_safety_hooks()
+    self.assertTrue(self.safety.get_enable_mads())
+    self._rx(self._user_gas_msg(0))
+    self._rx(self._lkas_button_msg(True))
+    self._rx(self._lkas_button_msg(False))
+    self.assertTrue(self.safety.get_controls_allowed_lateral())
+
+  def test_engage_with_brake_pressed(self):
+    for enable_mads in (True, False):
+      with self.subTest("enable_mads", mads_enabled=enable_mads):
+        for pause_lateral_on_brake in (True, False):
+          with self.subTest("pause_lateral_on_brake", pause_lateral_on_brake=pause_lateral_on_brake):
+            self.safety.init_tests()
+            self.safety.set_mads_params(enable_mads, False, pause_lateral_on_brake)
+            self._rx(self._user_gas_msg(0))
+            self._rx(self._user_brake_msg(True))
+            self._rx(self._lkas_button_msg(True))
+            self.assertFalse(self.safety.get_controls_allowed_lateral())
+            self._rx(self._lkas_button_msg(False))
+            self._rx(self._speed_msg(0))
+            self.assertEqual(enable_mads and not pause_lateral_on_brake, self.safety.get_controls_allowed_lateral())
+
   def test_mads_button_gated_on_cruise(self):
+    self._rx(self._user_gas_msg(0))
     for cruise in (False, True):
       self._rx(self._pcm_status_msg(1 if cruise else 0))
       for extra_bits in (False, True):
+        self._rx(self._lkas_button_msg(0, extra_upper_bits=extra_bits))
         self._rx(self._lkas_button_msg(1, extra_upper_bits=extra_bits))
+        # Must NOT fire while UP_1 is still held
+        self.assertEqual(self.safety.get_mads_button_press(), 0, f"hold cruise={cruise}, extra_bits={extra_bits}")
+        # Clean release (1 -> 0) pulses MADS button only when ACC is off
+        self._rx(self._lkas_button_msg(0, extra_upper_bits=extra_bits))
         expected = 0 if cruise else 1
-        self.assertEqual(self.safety.get_mads_button_press(), expected, f"cruise={cruise}, extra_bits={extra_bits}")
+        self.assertEqual(self.safety.get_mads_button_press(), expected, f"release cruise={cruise}, extra_bits={extra_bits}")
+        # Subsequent IDLE frame clears pulse back to 0
         self._rx(self._lkas_button_msg(0, extra_upper_bits=extra_bits))
         self.assertEqual(self.safety.get_mads_button_press(), 0)
     # Value 5 (0b101) shares low 2 bits with UP_1 (1) and must not trigger MADS
     self._rx(self._pcm_status_msg(0))
     self._rx(self._lkas_button_msg(5))
+    self._rx(self._lkas_button_msg(0))
     self.assertEqual(self.safety.get_mads_button_press(), 0)
 
   def test_mads_button_up_2_suppression(self):
+    self._rx(self._user_gas_msg(0))
     self._rx(self._lkas_button_msg(2))
     self.assertEqual(self.safety.get_mads_button_press(), 0)
-    # sending UP_1 immediately after UP_2 should be suppressed
+    # sending UP_1 immediately after UP_2 (spring-back) must be suppressed even on release
     self._rx(self._lkas_button_msg(1))
     self.assertEqual(self.safety.get_mads_button_press(), 0)
-    # sending UP_1 immediately after DOWN_1 (3) must be allowed
+    self._rx(self._lkas_button_msg(0))
+    self.assertEqual(self.safety.get_mads_button_press(), 0)
+    # sending UP_1 immediately after DOWN_1 (3) must be allowed on clean release
     self._rx(self._lkas_button_msg(3))
     self.assertEqual(self.safety.get_mads_button_press(), 0)
     self._rx(self._lkas_button_msg(1))
+    self.assertEqual(self.safety.get_mads_button_press(), 0)
+    self._rx(self._lkas_button_msg(0))
     self.assertEqual(self.safety.get_mads_button_press(), 1)
     self._rx(self._lkas_button_msg(0))
+    self.assertEqual(self.safety.get_mads_button_press(), 0)
+
+  def test_mads_button_multi_frame_sweep_to_up_2(self):
+    for hold_frames in (1, 2, 5, 19, 20):
+      with self.subTest(hold_frames=hold_frames):
+        self.safety.init_tests()
+        self._rx(self._user_gas_msg(0))
+        self._rx(self._lkas_button_msg(0))
+        for _ in range(hold_frames):
+          self._rx(self._lkas_button_msg(1))
+          self.assertEqual(self.safety.get_mads_button_press(), 0)
+        # Sweep hits UP_2, springs back through UP_1 to IDLE: never pulses MADS
+        for req in (2, 2, 1, 0, 0):
+          self._rx(self._lkas_button_msg(req))
+          self.assertEqual(self.safety.get_mads_button_press(), 0)
+
+  def test_mads_button_hold_duration_boundary(self):
+    # 20 frames (400 ms at 50 Hz) is the maximum valid tap; 21+ frames aborts (Neutral shift hold)
+    for hold_frames, expected in ((1, 1), (5, 1), (20, 1), (21, 0), (22, 0)):
+      with self.subTest(hold_frames=hold_frames):
+        self.safety.init_tests()
+        self._rx(self._user_gas_msg(0))
+        self._rx(self._lkas_button_msg(0))
+        for _ in range(hold_frames):
+          self._rx(self._lkas_button_msg(1))
+          self.assertEqual(self.safety.get_mads_button_press(), 0)
+        self._rx(self._lkas_button_msg(0))
+        self.assertEqual(self.safety.get_mads_button_press(), expected)
+        self._rx(self._lkas_button_msg(0))
+        self.assertEqual(self.safety.get_mads_button_press(), 0)
+
+  def test_mads_button_prndl_drive_and_request_gate(self):
+    for prndl in range(6):
+      for prndl_req in range(6):
+        with self.subTest(prndl=prndl, prndl_req=prndl_req):
+          self.safety.init_tests()
+          self._rx(self._user_gas_msg(0, prndl=prndl, prndl_req=prndl_req))
+          self._rx(self._lkas_button_msg(0))
+          self._rx(self._lkas_button_msg(1))
+          self._rx(self._lkas_button_msg(0))
+          expected = 1 if (prndl == 4 and prndl_req in (0, 4)) else 0
+          self.assertEqual(self.safety.get_mads_button_press(), expected)
+
+    # 0x150 arriving in Drive mid-hold must preserve the valid UP_1 gesture
+    self.safety.init_tests()
+    self._rx(self._user_gas_msg(0, prndl=4, prndl_req=0))
+    self._rx(self._lkas_button_msg(0))
+    self._rx(self._lkas_button_msg(1))
+    self._rx(self._user_gas_msg(0, prndl=4, prndl_req=0))
+    self._rx(self._lkas_button_msg(0))
+    self.assertEqual(self.safety.get_mads_button_press(), 1)
+
+    # Leaving Drive (status or request) mid-hold aborts the gesture even if Drive returns before release
+    for bad_prndl, bad_req in ((2, 0), (3, 0), (4, 2), (4, 3)):
+      with self.subTest(mid_hold_prndl=bad_prndl, mid_hold_req=bad_req):
+        self.safety.init_tests()
+        self._rx(self._user_gas_msg(0, prndl=4, prndl_req=0))
+        self._rx(self._lkas_button_msg(0))
+        self._rx(self._lkas_button_msg(1))
+        self._rx(self._user_gas_msg(0, prndl=bad_prndl, prndl_req=bad_req))
+        self._rx(self._user_gas_msg(0, prndl=4, prndl_req=0))
+        self._rx(self._lkas_button_msg(0))
+        self.assertEqual(self.safety.get_mads_button_press(), 0)
+
+  def test_mads_button_cruise_engages_mid_hold(self):
+    self.safety.init_tests()
+    self._rx(self._user_gas_msg(0))
+    self._rx(self._pcm_status_msg(0))
+    self._rx(self._lkas_button_msg(0))
+    self._rx(self._lkas_button_msg(1))
+    self._rx(self._pcm_status_msg(1))
+    self._rx(self._lkas_button_msg(0))
+    self.assertEqual(self.safety.get_mads_button_press(), 0)
 
   def test_b5b_up_1_with_acc_on_remain_active_or_pause(self):
     """INTEGRATION_PLAN B5b, panda side. ACC on, steering mode REMAIN_ACTIVE or PAUSE, driver taps UP_1."""
