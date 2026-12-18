@@ -37,7 +37,7 @@ class VehicleLayout(Widget):
       return bundle.get("brand", "")
     elif ui_state.CP is not None and ui_state.CP.carFingerprint != "MOCK":
       return ui_state.CP.brand
-    return ""
+    return "rivian"
 
   def _update_brand_settings(self):
     self._vehicle_item._title = self._platform_selector.text

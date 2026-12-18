@@ -175,11 +175,14 @@ class RivianSettings(BrandSettings):
       angle_ok = not cp.dashcamOnly
       long_ok = cp.alphaLongitudinalAvailable
       radar_ok = not cp.radarUnavailable
+      bsm_ok = has_bsm(cp, ui_state.CP_SP)
+      tsr_ok = ui_state.CP_SP is not None and bool(ui_state.CP_SP.flags & RivianFlagsSP.HAS_TSR)
       gen_str = "Gen 2" if is_gen2 else "Gen 1"
       model_str = f"{model_label} ({cp.wheelbase:.2f}m)"
       summary = (
         f"{model_str} | {gen_str} | Angle: {'OK' if angle_ok else 'None'} | " +
-        f"Long: {'OK' if long_ok else 'None'} | Radar: {'32 Tracks' if radar_ok else 'None'}"
+        f"Long: {'OK' if long_ok else 'None'} | Radar: {'32 Tracks' if radar_ok else 'None'} | " +
+        f"BSM: {'OK' if bsm_ok else 'None'} | TSR: {'OK' if tsr_ok else 'None'}"
       )
       if summary != self._prev_summary:
         self._prev_summary = summary

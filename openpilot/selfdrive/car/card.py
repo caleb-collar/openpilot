@@ -170,7 +170,7 @@ class Car:
     self.params.put("CarParamsSP", cp_sp_bytes, block=True)
     self.params.put("CarParamsSPCache", cp_sp_bytes)
     self.params.put("CarParamsSPPersistent", cp_sp_bytes)
-    update_rivian_harness_status(self.CP, self.params)
+    update_rivian_harness_status(self.CP, self.params, self.CP_SP)
 
     self.v_cruise_helper = VCruiseHelper(self.CP, self.CP_SP)
 
