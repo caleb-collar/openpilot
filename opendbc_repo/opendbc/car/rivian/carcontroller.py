@@ -60,6 +60,7 @@ class CarController(CarControllerBase, MadsCarController):
       self.cancel_frames = 0
 
     # Longitudinal control
+    accel = 0.0
     if self.CP.openpilotLongitudinalControl:
       # CC.enabled lags the ACM clearing its feature status by the selfdrived/controlsd round trip
       long_enabled = CC.enabled and CS.out.cruiseState.enabled
@@ -72,6 +73,7 @@ class CarController(CarControllerBase, MadsCarController):
         getattr(CS, "esp_dtc_active", False),
         getattr(CS, "regen_saturated", False),
         enabled=getattr(CS, "regen_blending_enabled", True),
+        standstill=bool(CS.out.standstill or CS.out.cruiseState.standstill),
       )
       # a rejected frame never reached the bus, resend its counter if nothing newer went out
       resend = CS.long_cmd_rejected_updated and CS.long_cmd_rejected_counter == self.long_cmd_counter % 15
@@ -95,6 +97,7 @@ class CarController(CarControllerBase, MadsCarController):
     new_actuators.torque = apply_torque / steer_max
     new_actuators.torqueOutputCan = apply_torque
     new_actuators.steeringAngleDeg = self.erc.apply_angle_last
+    new_actuators.accel = accel
 
     self.frame += 1
     return new_actuators, can_sends

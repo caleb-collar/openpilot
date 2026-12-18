@@ -97,7 +97,7 @@ class CarSpecificEventsSP:
       if self._rivian_up2_active or in_park:
         events.remove(EventName.pcmEnable)
 
-      if CS.steerFaultPermanent or CS.vehicleSensorsInvalid:
+      if CS.steerFaultPermanent or CS.vehicleSensorsInvalid or CS.espActive or CS.espDisabled:
         events_sp.add(EventNameSP.lkasDisable)
         events.remove(EventName.pcmEnable)
 

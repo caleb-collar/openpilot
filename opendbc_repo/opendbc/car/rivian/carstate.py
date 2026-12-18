@@ -3,7 +3,7 @@ from opendbc.can import CANParser
 from opendbc.car import Bus, structs
 from opendbc.car.interfaces import CarStateBase, V_CRUISE_MAX
 from opendbc.car.rivian.values import (
-  DBC, EPAS_EAC_ERROR_NAMES, GEAR_MAP, SEVERE_EPAS_EAC_ERROR_CODES, RivianFlags,
+  DBC, EPAS_EAC_ERROR_NAMES, GEAR_MAP, SEVERE_EAC_PERSIST_FRAMES, SEVERE_EPAS_EAC_ERROR_CODES, RivianFlags,
 )
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.sunnypilot.car.rivian.carstate_ext import CarStateExt
@@ -28,6 +28,7 @@ class CarState(CarStateBase, CarStateExt):
     self.long_cmd_rejected_updated = False
 
     self.steering_fault_reason: str = ""
+    self._severe_eac_error_frames: int = 0
     self.esp_dtc_active: bool = False
     self.esp_brake_torque: float = 0.0
     self.esp_lfc_active: bool = False
@@ -96,13 +97,22 @@ class CarState(CarStateBase, CarStateExt):
     rcm_crush = (not (self.CP.flags & RivianFlags.GEN2) and
                  int(cp.vl["RCM_Status"]["RCM_Status_DETECT_CRUSH"]) == 1)
 
-    severe_eac_error = eac_error_code in SEVERE_EPAS_EAC_ERROR_CODES
+    if eac_error_code in SEVERE_EPAS_EAC_ERROR_CODES:
+      self._severe_eac_error_frames += 1
+    else:
+      self._severe_eac_error_frames = 0
+
+    severe_eac_error = (
+      eac_error_code in SEVERE_EPAS_EAC_ERROR_CODES and
+      (eac_status == 2 or self._severe_eac_error_frames >= SEVERE_EAC_PERSIST_FRAMES)
+    )
     ret.steerFaultPermanent = bool(
       eac_status == 4 or severe_eac_error or epas_steering_fault or epas_steering_reduced or
       epas_toi_fault or epas_stc_fault or epas_ecu1_fault or epas_ecu2_fault or rcm_crush
     )
     ret.vehicleSensorsInvalid = bool(epas_sas_invalid or sas_invalid)
-    # stock ACM shows EAC errors when inactive, only fault when EAC is active
+    # stock ACM shows EAC errors when inactive, only fault when EAC is active;
+    # transient 0x110 transport codes (7, 8, 9) stay temporary so ExternalController can fall back to torque
     ret.steerFaultTemporary = bool(eac_status == 2 and eac_error_code != 0 and not ret.steerFaultPermanent)
     # EPAS reports a dedicated error when the driver overrides the angle steering request
     ret.steeringDisengage = bool(eac_status == 2 and eac_error_code == 12)  # EPAS_Hands_On_Detn_Err
@@ -257,14 +267,14 @@ class CarState(CarStateBase, CarStateExt):
     if CP_SP.flags & RivianFlagsSP.HAS_VDM_TORQUE:
       pt_messages.extend([("VDM_Torque_Front", float('nan')), ("VDM_Torque_Rear", float('nan'))])
 
-    cam_messages = []
+    adas_messages = []
     if CP_SP.flags & RivianFlagsSP.HAS_TSR:
-      cam_messages.append(("ACM_tsrCmd", float('nan')))
+      adas_messages.append(("ACM_tsrCmd", float('nan')))
 
     return {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_messages, 0),
-      Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 1),
-      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_messages, 2),
+      Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], adas_messages, 1),
+      Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], [], 2),
       # 192 = safety-rejected TX echo of bus 0
       Bus.loopback: CANParser(DBC[CP.carFingerprint][Bus.pt], [("ACM_longitudinalRequest", float('nan'))], 192),
       **CarStateExt.get_parser(CP, CP_SP),

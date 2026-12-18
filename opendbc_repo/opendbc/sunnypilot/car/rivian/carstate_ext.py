@@ -250,9 +250,8 @@ class CarStateExt:
       self.tsr_speed_limit = 0.0
       return 0.0
 
-    cp_cam = can_parsers[Bus.cam]
     cp_adas = can_parsers[Bus.adas]
-    tsr = cp_cam.vl["ACM_tsrCmd"]
+    tsr = cp_adas.vl["ACM_tsrCmd"]
     tsr_status = int(tsr["ACM_tsrStatus"])
     raw_speed = int(tsr["ACM_tsrSpdDisClsMain"])
     metric = cp_adas.vl["Cluster"]["Cluster_Unit"] == 0

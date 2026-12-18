@@ -12,6 +12,7 @@ from opendbc.car import Bus, structs
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.rivian.carcontroller import CarController
 from opendbc.car.rivian.carstate import CarState
+from opendbc.car.rivian.ext_controller import EAC_RECOVER_FRAMES, ExternalController
 from opendbc.car.rivian.interface import CarInterface
 from opendbc.car.rivian.longitudinal_ext import (
   DTC_SOFT_DECEL_CAP,
@@ -25,16 +26,21 @@ from opendbc.car.rivian.values import (
   CarControllerParams,
   EPAS_EAC_ERROR_NAMES,
   RivianFlags,
+  SEVERE_EAC_PERSIST_FRAMES,
   SEVERE_EPAS_EAC_ERROR_CODES,
 )
 from opendbc.sunnypilot.car.rivian.values import RivianFlagsSP
 from openpilot.cereal import custom, log
 from openpilot.common.params import Params
 from openpilot.selfdrive.selfdrived.events import Events
+from openpilot.selfdrive.selfdrived.state import StateMachine as SelfdriveStateMachine
+from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
+from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
 EventName = log.OnroadEvent.EventName
 EventNameSP = custom.OnroadEventSP.EventName
+MadsState = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemState
 
 
 def _make_base_parsers(overrides: dict | None = None):
@@ -123,6 +129,7 @@ def _make_base_parsers(overrides: dict | None = None):
       "TurnLightLeft": 0,
       "TurnLightRight": 0,
     },
+    "ACM_tsrCmd": {"ACM_tsrStatus": 0, "ACM_tsrSpdDisClsMain": 0},
   }
   cam_vl = {
     "ACM_Status": {"ACM_FeatureStatus": 0, "ACM_FaultStatus": 0},
@@ -133,7 +140,6 @@ def _make_base_parsers(overrides: dict | None = None):
       "ACM_hbaOnOffState": 0,
       "ACM_slifOnOffState": 0,
     },
-    "ACM_tsrCmd": {"ACM_tsrStatus": 0, "ACM_tsrSpdDisClsMain": 0},
   }
   loopback_vl_all = {"ACM_longitudinalRequest": {"ACM_longitudinalRequest_Counter": []}}
 
@@ -155,8 +161,8 @@ class TestRivianFingerprintFlags(unittest.TestCase):
   def test_optional_can_flags_detected_from_fingerprint(self):
     fp = {
       0: {0x321: 7, 0x040: 8, 0x350: 4, 0x360: 4, 0x32B: 8, 0x38D: 7, 0x211: 8, 0x212: 8},
-      1: {0x1310: 8, 0x131A: 7},
-      2: {0x370: 8},
+      1: {0x1310: 8, 0x131A: 7, 0x370: 8},
+      2: {},
     }
     cp = CarInterface.get_params(CAR.RIVIAN_R1, fp, [], alpha_long=True, is_release=False, docs=False)
     cp_sp = CarInterface.get_params_sp(cp, CAR.RIVIAN_R1, fp, [], alpha_long=True, is_release_sp=False, docs=False)
@@ -170,6 +176,12 @@ class TestRivianFingerprintFlags(unittest.TestCase):
       RivianFlagsSP.HAS_VDM_TORQUE
     )
     self.assertEqual(cp_sp.flags & expected, expected)
+
+  def test_tsr_on_bus_cam_does_not_set_has_tsr(self):
+    fp = {0: {0x321: 7}, 1: {0x1310: 8}, 2: {0x370: 8}}
+    cp = CarInterface.get_params(CAR.RIVIAN_R1, fp, [], alpha_long=False, is_release=False, docs=False)
+    cp_sp = CarInterface.get_params_sp(cp, CAR.RIVIAN_R1, fp, [], alpha_long=False, is_release_sp=False, docs=False)
+    self.assertFalse(bool(cp_sp.flags & RivianFlagsSP.HAS_TSR))
 
   def test_optional_flags_absent_when_not_in_fingerprint(self):
     fp = {0: {0x321: 7}, 1: {0x1310: 8}, 2: {}}
@@ -190,16 +202,20 @@ class TestRivianFactoryCameraTSR(unittest.TestCase):
     cs = self._make_cs(has_tsr=True)
     # 65 MPH
     parsers = _make_base_parsers({
-      Bus.adas: {"Cluster": {"Cluster_Unit": 1}},
-      Bus.cam: {"ACM_tsrCmd": {"ACM_tsrStatus": 0, "ACM_tsrSpdDisClsMain": 65}},
+      Bus.adas: {
+        "Cluster": {"Cluster_Unit": 1},
+        "ACM_tsrCmd": {"ACM_tsrStatus": 0, "ACM_tsrSpdDisClsMain": 65},
+      },
     })
     _, ret_sp = cs.update(parsers)
     self.assertAlmostEqual(ret_sp.speedLimit, 65.0 * CV.MPH_TO_MS, places=4)
 
     # 100 KPH
     parsers = _make_base_parsers({
-      Bus.adas: {"Cluster": {"Cluster_Unit": 0}},
-      Bus.cam: {"ACM_tsrCmd": {"ACM_tsrStatus": 0, "ACM_tsrSpdDisClsMain": 100}},
+      Bus.adas: {
+        "Cluster": {"Cluster_Unit": 0},
+        "ACM_tsrCmd": {"ACM_tsrStatus": 0, "ACM_tsrSpdDisClsMain": 100},
+      },
     })
     _, ret_sp = cs.update(parsers)
     self.assertAlmostEqual(ret_sp.speedLimit, 100.0 * CV.KPH_TO_MS, places=4)
@@ -208,8 +224,10 @@ class TestRivianFactoryCameraTSR(unittest.TestCase):
     cs = self._make_cs(has_tsr=True)
     for status, raw in ((1, 65), (2, 65), (0, 0), (0, 253), (0, 254), (0, 255), (0, 150)):
       parsers = _make_base_parsers({
-        Bus.adas: {"Cluster": {"Cluster_Unit": 1}},
-        Bus.cam: {"ACM_tsrCmd": {"ACM_tsrStatus": status, "ACM_tsrSpdDisClsMain": raw}},
+        Bus.adas: {
+          "Cluster": {"Cluster_Unit": 1},
+          "ACM_tsrCmd": {"ACM_tsrStatus": status, "ACM_tsrSpdDisClsMain": raw},
+        },
       })
       _, ret_sp = cs.update(parsers)
       self.assertEqual(ret_sp.speedLimit, 0.0, f"Expected 0 for status={status}, raw={raw}")
@@ -217,10 +235,18 @@ class TestRivianFactoryCameraTSR(unittest.TestCase):
   def test_tsr_disabled_when_flag_absent(self):
     cs = self._make_cs(has_tsr=False)
     parsers = _make_base_parsers({
-      Bus.cam: {"ACM_tsrCmd": {"ACM_tsrStatus": 0, "ACM_tsrSpdDisClsMain": 55}},
+      Bus.adas: {"ACM_tsrCmd": {"ACM_tsrStatus": 0, "ACM_tsrSpdDisClsMain": 55}},
     })
     _, ret_sp = cs.update(parsers)
     self.assertEqual(ret_sp.speedLimit, 0.0)
+
+  def test_get_can_parsers_registers_tsr_on_bus_adas(self):
+    cp = CarInterface.get_non_essential_params(CAR.RIVIAN_R1)
+    cp_sp = structs.CarParamsSP()
+    cp_sp.flags |= RivianFlagsSP.HAS_TSR
+    parsers = CarState.get_can_parsers(cp, cp_sp)
+    self.assertIn("ACM_tsrCmd", parsers[Bus.adas].vl)
+    self.assertNotIn("ACM_tsrCmd", parsers[Bus.cam].vl)
 
 
 class TestRivianSevereSteeringAndChassisFaults(unittest.TestCase):
@@ -248,14 +274,80 @@ class TestRivianSevereSteeringAndChassisFaults(unittest.TestCase):
     self.assertEqual(cs.steering_fault_reason, "")
 
   def test_severe_eac_error_codes_refuse_engagement(self):
+    self.assertEqual(SEVERE_EPAS_EAC_ERROR_CODES, frozenset({4, 10, 13}))
     for code in sorted(SEVERE_EPAS_EAC_ERROR_CODES):
+      # Immediate permanent fault when EAC is active
       cs = self._make_cs()
       parsers = _make_base_parsers({
-        Bus.pt: {"EPAS_AdasStatus": {"EPAS_EacStatus": 1, "EPAS_EacErrorCode": code}},
+        Bus.pt: {"EPAS_AdasStatus": {"EPAS_EacStatus": 2, "EPAS_EacErrorCode": code}},
       })
       ret, _ = cs.update(parsers)
-      self.assertTrue(ret.steerFaultPermanent, f"Severe EAC error {code} must set steerFaultPermanent")
+      self.assertTrue(ret.steerFaultPermanent, f"Active severe EAC error {code} must set steerFaultPermanent")
       self.assertEqual(cs.steering_fault_reason, EPAS_EAC_ERROR_NAMES[code])
+
+      # Brief inactive glitch does not latch permanent fault; sustained persistence does
+      cs_inactive = self._make_cs()
+      inactive_parsers = _make_base_parsers({
+        Bus.pt: {"EPAS_AdasStatus": {"EPAS_EacStatus": 1, "EPAS_EacErrorCode": code}},
+      })
+      for _ in range(SEVERE_EAC_PERSIST_FRAMES - 1):
+        ret, _ = cs_inactive.update(inactive_parsers)
+        self.assertFalse(ret.steerFaultPermanent, f"Transient inactive EAC error {code} should not fault early")
+      ret, _ = cs_inactive.update(inactive_parsers)
+      self.assertTrue(ret.steerFaultPermanent, f"Persisted inactive EAC error {code} must set steerFaultPermanent")
+      self.assertEqual(cs_inactive.steering_fault_reason, EPAS_EAC_ERROR_NAMES[code])
+      # Clears when error code clears
+      ret, _ = cs_inactive.update(_make_base_parsers())
+      self.assertFalse(ret.steerFaultPermanent)
+
+  def test_transient_eac_transport_codes_allow_torque_fallback(self):
+    for code in (7, 8, 9):
+      self.assertNotIn(code, SEVERE_EPAS_EAC_ERROR_CODES)
+      cs = self._make_cs()
+      # While EAC active: temporary fault only, never permanent
+      ret, _ = cs.update(_make_base_parsers({
+        Bus.pt: {"EPAS_AdasStatus": {"EPAS_EacStatus": 2, "EPAS_EacErrorCode": code}},
+      }))
+      self.assertFalse(ret.steerFaultPermanent, f"Transient transport code {code} must not set steerFaultPermanent")
+      self.assertTrue(ret.steerFaultTemporary, f"Active transport code {code} should set steerFaultTemporary")
+
+      # Once EPAS drops out of active: neither permanent nor temporary so ExternalController can recover
+      for inactive_status in (0, 1):
+        ret, _ = cs.update(_make_base_parsers({
+          Bus.pt: {"EPAS_AdasStatus": {"EPAS_EacStatus": inactive_status, "EPAS_EacErrorCode": code}},
+        }))
+        self.assertFalse(ret.steerFaultPermanent)
+        self.assertFalse(ret.steerFaultTemporary)
+
+    # Verify ExternalController cleanly falls back to cooperative torque after EAC_RECOVER_FRAMES
+    erc = ExternalController()
+    actuators = structs.CarControl.Actuators.new_message()
+    cs = self._make_cs()
+    # Engage while EPAS is ready (eac_status == 1), then transition to active angle (eac_status == 2)
+    ret, _ = cs.update(_make_base_parsers({
+      Bus.pt: {"EPAS_AdasStatus": {"EPAS_EacStatus": 1, "EPAS_EacErrorCode": 0}},
+    }))
+    cs.out = ret
+    erc.update(cs, True, actuators)
+    self.assertFalse(erc.torque_active)
+
+    ret, _ = cs.update(_make_base_parsers({
+      Bus.pt: {"EPAS_AdasStatus": {"EPAS_EacStatus": 2, "EPAS_EacErrorCode": 0}},
+    }))
+    cs.out = ret
+    erc.update(cs, True, actuators)
+    self.assertFalse(erc.torque_active)
+
+    # Single skipped counter causes EPAS to drop EAC with error 7
+    drop_parsers = _make_base_parsers({
+      Bus.pt: {"EPAS_AdasStatus": {"EPAS_EacStatus": 0, "EPAS_EacErrorCode": 7}},
+    })
+    for _ in range(EAC_RECOVER_FRAMES + 1):
+      ret, _ = cs.update(drop_parsers)
+      cs.out = ret
+      self.assertFalse(ret.steerFaultPermanent)
+      erc.update(cs, True, actuators)
+    self.assertTrue(erc.torque_active)
 
   def test_hands_on_override_code_12_is_not_permanent_fault(self):
     cs = self._make_cs()
@@ -298,7 +390,7 @@ class TestRivianSevereSteeringAndChassisFaults(unittest.TestCase):
     cp.brand = "rivian"
     cse = CarSpecificEventsSP(cp, structs.CarParamsSP())
 
-    for field in ("steerFaultPermanent", "vehicleSensorsInvalid"):
+    for field in ("steerFaultPermanent", "vehicleSensorsInvalid", "espActive", "espDisabled"):
       cs = structs.CarState.new_message()
       cs.gearShifter = structs.CarState.GearShifter.drive
       setattr(cs, field, True)
@@ -307,6 +399,47 @@ class TestRivianSevereSteeringAndChassisFaults(unittest.TestCase):
       events_sp = cse.update(cs, events)
       self.assertTrue(events_sp.has(EventNameSP.lkasDisable), f"{field} must emit lkasDisable")
       self.assertFalse(events.has(EventName.pcmEnable), f"{field} must suppress pcmEnable")
+
+  def test_mads_only_disables_on_esp_active_and_disabled(self):
+    for field, ev_name in (("espActive", EventName.espActive), ("espDisabled", EventName.espDisabled)):
+      cp = CarInterface.get_non_essential_params(CAR.RIVIAN_R1)
+      cp.passive = False
+      cp_sp = structs.CarParamsSP()
+      params = Params()
+      params.put_bool("Mads", True)
+
+      selfdrive = SimpleNamespace(
+        CP=cp,
+        CP_SP=cp_sp,
+        params=params,
+        enabled=False,
+        initialized=True,
+        events=Events(),
+        events_sp=EventsSP(),
+        state_machine=SelfdriveStateMachine(),
+        CS_prev=structs.CarState.new_message(),
+        sm={"pandaStates": []},
+      )
+      mads = ModularAssistiveDrivingSystem(selfdrive)
+      mads.enabled_toggle = True
+      mads.state_machine.state = MadsState.enabled
+      mads.enabled = True
+      mads.active = True
+
+      cse = CarSpecificEventsSP(cp, cp_sp)
+      cs = structs.CarState.new_message()
+      cs.gearShifter = structs.CarState.GearShifter.drive
+      cs.cruiseState.available = True
+      setattr(cs, field, True)
+
+      selfdrive.events.add(ev_name)
+      events_sp = cse.update(cs, selfdrive.events)
+      selfdrive.events_sp.add_from_msg(events_sp.to_msg())
+      mads.update(cs)
+
+      self.assertEqual(mads.state_machine.state, MadsState.disabled, f"MADS-only must disable on {field}")
+      self.assertFalse(mads.enabled)
+      self.assertFalse(mads.active)
 
 
 class TestRivianRegenAndBrakeBlending(unittest.TestCase):
@@ -350,6 +483,80 @@ class TestRivianRegenAndBrakeBlending(unittest.TestCase):
     # Strictly clipped to Panda safety bounds
     self.assertAlmostEqual(blender.update(-5.0, True, 0, 0.0, False, False), CarControllerParams.ACCEL_MIN, places=5)
     self.assertAlmostEqual(blender.update(4.0, True, 0, 0.0, False, False), CarControllerParams.ACCEL_MAX, places=5)
+
+  def test_post_urgent_braking_release_does_not_trap_brakes(self):
+    # Direct transition from urgent braking (-3.5) to release/accel (+0.5) must release immediately
+    blender = RivianLongitudinalBlender()
+    blender.reset(0.0)
+    self.assertAlmostEqual(
+      blender.update(-3.5, True, blending_state=2, esp_brake_torque=-800.0, dtc_active=False, regen_saturated=False),
+      -3.5,
+      places=5,
+    )
+    out_release = blender.update(0.5, True, blending_state=2, esp_brake_torque=-800.0, dtc_active=False, regen_saturated=False)
+    self.assertAlmostEqual(out_release, 0.5, places=5)
+
+    # Easing from urgent braking (-3.5) to moderate comfort decel (-1.0) anchors upward slew at URGENT_DECEL_THRESHOLD
+    blender.reset(0.0)
+    blender.update(-3.5, True, blending_state=2, esp_brake_torque=-800.0, dtc_active=False, regen_saturated=False)
+    out_ease = blender.update(-1.0, True, blending_state=2, esp_brake_torque=-800.0, dtc_active=False, regen_saturated=False)
+    self.assertAlmostEqual(out_ease, URGENT_DECEL_THRESHOLD + MAX_RELEASE_JERK_BLEND * 0.01, places=5)
+
+  def test_standstill_launch_bypasses_slew_dead_time(self):
+    blender = RivianLongitudinalBlender()
+    blender.reset(0.0)
+    self.assertAlmostEqual(
+      blender.update(-1.8, True, blending_state=2, esp_brake_torque=-1200.0, dtc_active=False, regen_saturated=False, standstill=True),
+      -1.8,
+      places=5,
+    )
+    out_launch = blender.update(
+      0.4, True, blending_state=2, esp_brake_torque=-1200.0, dtc_active=False, regen_saturated=False, standstill=True
+    )
+    self.assertAlmostEqual(out_launch, 0.4, places=5)
+
+  def test_carcontroller_updates_actuators_accel_and_bypasses_standstill_slew(self):
+    flags = int(RivianFlagsSP.HAS_BRAKE_BLENDING | RivianFlagsSP.HAS_VDM_TORQUE)
+    cp = CarInterface.get_non_essential_params(CAR.RIVIAN_R1)
+    cp.openpilotLongitudinalControl = True
+    cp_sp = structs.CarParamsSP()
+    cp_sp.flags = flags
+    cs = CarState(cp, cp_sp)
+    cc = CarController({Bus.pt: "rivian_primary_actuator"}, cp, cp_sp)
+
+    # Moving comfort blend: new_actuators.accel must match shaped accel, not raw actuators.accel
+    ret, _ = cs.update(_make_base_parsers({
+      Bus.pt: {
+        "ESP_Status": {"ESP_Vehicle_Speed": 50.0, "ESP_BrkTrq": -120.0},
+        "ESPiB3": {"ESPiB3_ForceBlendingActive": 2},
+      },
+      Bus.cam: {"ACM_Status": {"ACM_FeatureStatus": 1}},
+    }))
+    cs.out = ret
+    cc_msg = structs.CarControl.new_message()
+    cc_msg.enabled = True
+    cc_msg.actuators.accel = -0.8
+    cc_sp = structs.CarControlSP()
+    new_actuators, _ = cc.update(cc_msg.as_reader(), cc_sp, cs, 0)
+    self.assertAlmostEqual(new_actuators.accel, -MAX_DECEL_JERK_BLEND * 0.01, places=5)
+
+    # Standstill hold (-1.8) -> launch (+0.4) with heavy hydraulic hold torque: immediate release, no dead-time
+    ret_stop, _ = cs.update(_make_base_parsers({
+      Bus.pt: {
+        "ESP_Status": {"ESP_Vehicle_Speed": 0.0, "ESP_BrkTrq": -1000.0},
+        "VDM_AdasSts": {"VDM_AdasVehicleHoldStatus": 1},
+        "ESPiB3": {"ESPiB3_ForceBlendingActive": 2},
+      },
+      Bus.cam: {"ACM_Status": {"ACM_FeatureStatus": 1}},
+    }))
+    cs.out = ret_stop
+    cc_msg.actuators.accel = -1.8
+    act_hold, _ = cc.update(cc_msg.as_reader(), cc_sp, cs, 0)
+    self.assertAlmostEqual(act_hold.accel, -1.8, places=5)
+
+    cc_msg.actuators.accel = 0.4
+    act_launch, _ = cc.update(cc_msg.as_reader(), cc_sp, cs, 0)
+    self.assertAlmostEqual(act_launch.accel, 0.4, places=5)
 
   def test_carstate_populates_regen_saturation_and_carcontroller_wires_blender(self):
     flags = int(RivianFlagsSP.HAS_BRAKE_BLENDING | RivianFlagsSP.HAS_VDM_TORQUE)

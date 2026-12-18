@@ -3,8 +3,9 @@
 Shapes comfort-band deceleration commands (above URGENT_DECEL_THRESHOLD) across
 Bosch iBooster force-blending transitions (ESPiB3_ForceBlendingActive / ESP_BrkTrq),
 cold/high-SoC regen saturation (VDM_Torque_Front/Rear Min limits), and Drag Torque
-Control regen slip (ESP_Dtc_Active), while strictly passing urgent/emergency braking
-through without attenuation or delay.
+Control regen slip (ESP_Dtc_Active), while strictly passing urgent/emergency braking,
+standstill hold/launch, and direct release out of urgent braking through without
+attenuation or delay.
 """
 from __future__ import annotations
 
@@ -37,15 +38,21 @@ class RivianLongitudinalBlender:
     dtc_active: bool,
     regen_saturated: bool,
     enabled: bool = True,
+    standstill: bool = False,
   ) -> float:
     accel_cmd = float(np.clip(accel_cmd, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
 
-    if not long_enabled or not enabled:
+    if not long_enabled or not enabled or standstill:
       self.accel_last = accel_cmd
       return accel_cmd
 
     # Ironclad safety invariant: never attenuate or delay urgent/emergency braking
     if accel_cmd <= URGENT_DECEL_THRESHOLD:
+      self.accel_last = accel_cmd
+      return accel_cmd
+
+    # Never trap brake release when transitioning directly from urgent braking to release/accel
+    if accel_cmd >= 0.0 and self.accel_last <= URGENT_DECEL_THRESHOLD:
       self.accel_last = accel_cmd
       return accel_cmd
 
@@ -58,7 +65,8 @@ class RivianLongitudinalBlender:
     if blending_active or (regen_saturated and target < 0.0) or dtc_active:
       max_down = MAX_DECEL_JERK_BLEND * DT
       max_up = MAX_RELEASE_JERK_BLEND * DT
-      target = float(np.clip(target, self.accel_last - max_down, self.accel_last + max_up))
+      up_base = max(self.accel_last, URGENT_DECEL_THRESHOLD)
+      target = float(np.clip(target, self.accel_last - max_down, up_base + max_up))
 
     target = float(np.clip(target, CarControllerParams.ACCEL_MIN, CarControllerParams.ACCEL_MAX))
     self.accel_last = target

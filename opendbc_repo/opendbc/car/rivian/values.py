@@ -152,9 +152,12 @@ EPAS_EAC_ERROR_NAMES: dict[int, str] = {
   15: "EPAS_Max_Steady_State_Err",
 }
 
-# Hardware, bus-integrity, and sensor-plausibility EAC errors that compromise steering autonomy safety.
-# Excludes 0 (No_Err), 12 (Hands_On_Detn_Err driver override), and benign inactive ACM threshold codes.
-SEVERE_EPAS_EAC_ERROR_CODES: frozenset[int] = frozenset({4, 7, 8, 9, 10, 13})
+# True hardware, sensor-correlation, and angle-plausibility EAC errors.
+# Excludes 0 (No_Err), 12 (Hands_On_Detn_Err driver override), benign inactive ACM threshold codes,
+# and transient 0x110 transport codes (7=Cntr, 8=Mia, 9=Crc) so ExternalController's angle->torque
+# fallback (EAC_RECOVER_FRAMES) can recover from a single Panda-blocked angle frame.
+SEVERE_EPAS_EAC_ERROR_CODES: frozenset[int] = frozenset({4, 10, 13})
+SEVERE_EAC_PERSIST_FRAMES: int = 50  # 0.5 s at 100 Hz while EAC is inactive
 
 
 AVERAGE_ROAD_ROLL = 0.06  # ~3.4 degrees, 6% superelevation. higher actual roll lowers lateral acceleration
