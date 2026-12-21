@@ -48,7 +48,7 @@ def ensure_screensaver_assets() -> tuple[str, str, str]:
   try:
     from fork.scripts.generate_screensaver_badge import generate_badge_png_bytes
     gp_data = generate_badge_png_bytes()
-  except Exception:
+  except (Exception, SystemExit):  # optional host-only generator: never let it take down the UI
     pass
 
   if gp_data is None:
@@ -62,7 +62,7 @@ def ensure_screensaver_assets() -> tuple[str, str, str]:
   try:
     from fork.scripts.generate_screensaver_badge import generate_vehicle_png_bytes
     vehicle_data = generate_vehicle_png_bytes()
-  except Exception:
+  except (Exception, SystemExit):
     pass
 
   if vehicle_data is None:

@@ -26,8 +26,15 @@ import sys
 try:
   from PIL import Image, ImageDraw, ImageFilter, ImageFont
 except ImportError:
-  print("Error: Pillow is required to run the badge generator. Install with: pip install Pillow", file=sys.stderr)
-  sys.exit(1)
+  # Pillow is a host-side tool dependency only and is NOT in the device (AGNOS) venv.
+  # This module is also imported at runtime by the on-device screensaver, so it must never
+  # sys.exit() at import time; renderers raise ImportError instead (see _require_pillow).
+  Image = ImageDraw = ImageFilter = ImageFont = None
+
+
+def _require_pillow() -> None:
+  if Image is None:
+    raise ImportError("Pillow is required to run the badge generator. Install with: pip install Pillow")
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 FONT_PATH = os.path.join(REPO_ROOT, "openpilot", "selfdrive", "assets", "fonts", "Audiowide-Regular.ttf")
@@ -60,6 +67,7 @@ def detect_version() -> str:
 
 def render_chrome_badge(text: str, font_size: int = 46) -> Image.Image:
   """Programmatically render clean anti-aliased chrome typography with an ethereal soft glow."""
+  _require_pillow()
   # Supersample 2x for pristine edge anti-aliasing and smooth glow falloff
   s = 2
   eff_font_size = font_size * s
@@ -151,6 +159,7 @@ def render_chrome_badge(text: str, font_size: int = 46) -> Image.Image:
 
 def generate_badge_png_bytes(version_str: str | None = None) -> bytes:
   """Generate PNG bytes directly for programmatic runtime use."""
+  _require_pillow()
   text = f"GaryPilot {version_str}".strip() if version_str else "GaryPilot"
   img = render_chrome_badge(text, font_size=46)
   buf = io.BytesIO()
@@ -165,6 +174,7 @@ def generate_badge_base64(version_str: str | None = None) -> str:
 
 def create_pixel_vehicle() -> Image.Image:
   """Create authentic 76x42 pixel art vehicle rear view."""
+  _require_pillow()
   W, H = 76, 42
   img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
   d = ImageDraw.Draw(img)
@@ -264,6 +274,7 @@ def create_pixel_vehicle() -> Image.Image:
 
 def generate_vehicle_png_bytes() -> bytes:
   """Generate PNG bytes of the pixel art vehicle sprite."""
+  _require_pillow()
   img = create_pixel_vehicle()
   buf = io.BytesIO()
   img.save(buf, format="PNG", optimize=True)
@@ -303,6 +314,9 @@ def update_screen_saver(gp_b64: str, veh_b64: str) -> bool:
 
 
 def main():
+  if Image is None:
+    print("Error: Pillow is required to run the badge generator. Install with: pip install Pillow", file=sys.stderr)
+    sys.exit(1)
   parser = argparse.ArgumentParser(description="Generate GaryPilot Chromed Badge and Pixel Art Vehicle")
   parser.add_argument("--version", type=str, default=None, help="Explicit version string or None for title only")
   parser.add_argument("--check", action="store_true", help="Check if current code matches generated assets without modifying")

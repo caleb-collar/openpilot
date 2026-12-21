@@ -12,6 +12,10 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 
 ## [Unreleased]
 
+### Fixed
+
+- **Comma 4 / 3X stuck on boot logo (`generate_screensaver_badge.py`, `screen_saver.py`)**: the screensaver's optional badge generator called `sys.exit(1)` at import when Pillow was missing. Pillow is absent from the AGNOS 20.8 venv. The resulting `SystemExit` bypassed `except Exception` and killed the UI process on every start. The generator now raises `ImportError` lazily, the screensaver also catches `SystemExit`, and a no-Pillow regression test was added.
+
 ## [0.5.0] - 2026-12-18
 
 ### Added
