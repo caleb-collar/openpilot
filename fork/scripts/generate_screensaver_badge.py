@@ -62,7 +62,7 @@ def detect_version() -> str:
     if match:
       return f"v{match.group(1)}"
 
-  return "v0.5.0"
+  return "v0.5.1"
 
 
 def render_chrome_badge(text: str, font_size: int = 46) -> Image.Image:

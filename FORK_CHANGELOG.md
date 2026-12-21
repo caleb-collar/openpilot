@@ -12,6 +12,8 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-20
+
 ### Fixed
 
 - **Comma 4 / 3X stuck on boot logo (`generate_screensaver_badge.py`, `screen_saver.py`)**: the screensaver's optional badge generator called `sys.exit(1)` at import when Pillow was missing. Pillow is absent from the AGNOS 20.8 venv. The resulting `SystemExit` bypassed `except Exception` and killed the UI process on every start. The generator now raises `ImportError` lazily, the screensaver also catches `SystemExit`, and a no-Pillow regression test was added.
@@ -220,7 +222,8 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 - `uv.lock` restored to upstream (it had been silently re-locked by a local `uv run`); `check_invariants.sh` now pins it.
 - `ruff` lint in the screensaver (whitespace and long lines only; the AST is unchanged).
 
-[Unreleased]: https://github.com/caleb-collar/openpilot/compare/r1-v0.5.0...GaryPilot
+[Unreleased]: https://github.com/caleb-collar/openpilot/compare/r1-v0.5.1...GaryPilot
+[0.5.1]: https://github.com/caleb-collar/openpilot/compare/r1-v0.5.0...r1-v0.5.1
 [0.5.0]: https://github.com/caleb-collar/openpilot/compare/r1-v0.4.0...r1-v0.5.0
 [0.4.0]: https://github.com/caleb-collar/openpilot/compare/r1-v0.3.0...r1-v0.4.0
 [0.3.0]: https://github.com/caleb-collar/openpilot/compare/r1-v0.2.2...r1-v0.3.0
