@@ -37,6 +37,7 @@ TESTS=(
   openpilot/sunnypilot/sunnylink/tests/test_compile_settings_ui.py
   openpilot/sunnypilot/sunnylink/tests/test_settings_schema.py
   fork/scripts/tests/test_generate_screensaver_badge.py
+  fork/scripts/tests/test_screensaver_raylib_nb.py
   openpilot/sunnypilot/mads/tests  # upstream MADS tests: cover the helpers.py change
 )
 
