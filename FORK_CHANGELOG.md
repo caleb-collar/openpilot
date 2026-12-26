@@ -12,6 +12,16 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-26
+
+### Fixed
+
+- **Comma 4 / 3X stuck on comma logo on vehicle entry and Park / mode transitions (`screen_saver.py`, `sunnypilot/ui_state.py`, `preview_screensaver.py`)**: Openpilot 1.0 replaced `pyray` with `raylib_nb` (nanobind), which does not bind `load_texture`. After `r1-v0.5.1` fixed the boot-time Pillow exit, `ScreenSaverSP.initialize()` called `rl.load_texture(...)` whenever the offroad idle timeout fired in Park (`ignition_can == false`), raising `AttributeError`, killing `ui`, and reverting the display to the AGNOS comma boot logo until power-cycled.
+  - Replaced `rl.load_texture` with `load_screensaver_texture()` using `rl.load_image` -> `rl.load_texture_from_image` -> `rl.unload_image`, added window-readiness deferral, `covers_screen = True`, `tempfile.gettempdir()` asset paths, defensive `OSError` / texture validation, and `[0, 255]` color channel clamping.
+  - Wrapped `DeviceSP._set_awake()` screensaver initialization in `try/except Exception` (falling back cleanly to display sleep instead of crashing `ui`) and updated `DeviceSP.dismiss_screensaver()` to pop `_ui_state.screensaver` by stack index even when another dialog is above it.
+  - Migrated `preview_screensaver.py` off removed `pyray` APIs (`load_texture`, `export_image`, `take_screenshot`, and `bytes` window titles) to `raylib_nb` (`load_screensaver_texture`, `str` titles, and stdlib RGBA PNG encoding via `Image.to_bytes`).
+  - Added `fork/scripts/tests/test_screensaver_raylib_nb.py` (repo-wide `raylib_nb` API/arity AST audit, strict `raylib_nb` stub screensaver lifecycle tests, `DeviceSP` Park/Drive transition tests, and `preview_screensaver.py` PNG export test) to `fork/scripts/py_tests.sh`.
+
 ## [0.5.1] - 2026-12-20
 
 ### Fixed
@@ -222,7 +232,8 @@ Fork versions are tagged `r1-vX.Y.Z` and are independent of the upstream sunnypi
 - `uv.lock` restored to upstream (it had been silently re-locked by a local `uv run`); `check_invariants.sh` now pins it.
 - `ruff` lint in the screensaver (whitespace and long lines only; the AST is unchanged).
 
-[Unreleased]: https://github.com/caleb-collar/openpilot/compare/r1-v0.5.1...GaryPilot
+[Unreleased]: https://github.com/caleb-collar/openpilot/compare/r1-v0.5.2...GaryPilot
+[0.5.2]: https://github.com/caleb-collar/openpilot/compare/r1-v0.5.1...r1-v0.5.2
 [0.5.1]: https://github.com/caleb-collar/openpilot/compare/r1-v0.5.0...r1-v0.5.1
 [0.5.0]: https://github.com/caleb-collar/openpilot/compare/r1-v0.4.0...r1-v0.5.0
 [0.4.0]: https://github.com/caleb-collar/openpilot/compare/r1-v0.3.0...r1-v0.4.0
