@@ -22,25 +22,66 @@ Interactive controls:
 from __future__ import annotations
 
 import argparse
-import os
+import struct
 import sys
 import time
+import zlib
 
 try:
   import raylib_nb as rl
 except ImportError:
-  print("Error: pyray (raylib) is not installed. Run with .venv/bin/python3 preview_screensaver.py", file=sys.stderr)
+  print("Error: raylib_nb is not installed. Run with .venv/bin/python3 preview_screensaver.py", file=sys.stderr)
   sys.exit(1)
 
 from openpilot.system.ui.sunnypilot.widgets.screen_saver import (
   draw_screensaver,
   ensure_screensaver_assets,
+  load_screensaver_texture,
 )
 
 RESOLUTIONS = {
   "comma3x": (2160, 1080, "Comma 3 / 3X (2160x1080)"),
   "comma4": (536, 240, "Comma 4 (536x240)"),
 }
+
+
+def _png_chunk(chunk_type: bytes, data: bytes) -> bytes:
+  crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+  return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
+
+
+def _encode_rgba_png(width: int, height: int, rgba: bytes) -> bytes:
+  """Encode raw 8-bit RGBA pixels as PNG without external image libraries."""
+  stride = width * 4
+  if len(rgba) != stride * height:
+    raise ValueError(f"Expected {stride * height} RGBA bytes for {width}x{height}, got {len(rgba)}")
+  raw_rows = bytearray()
+  for y in range(height):
+    raw_rows.append(0)  # PNG filter type 0 (None)
+    raw_rows.extend(rgba[y * stride:(y + 1) * stride])
+  ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+  return b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", zlib.compress(bytes(raw_rows))) + _png_chunk(b"IEND", b"")
+
+
+def _capture_screen_rgba() -> tuple[int, int, bytes]:
+  img = rl.load_image_from_screen()
+  try:
+    w, h = img.width, img.height
+    raw = img.to_bytes(w * h * 4)
+    return w, h, raw
+  finally:
+    rl.unload_image(img)
+
+
+def _save_screen_png(out_path: str) -> None:
+  w, h, raw = _capture_screen_rgba()
+  with open(out_path, "wb") as f:
+    f.write(_encode_rgba_png(w, h, raw))
+
+
+def _unload_texture_safe(tex) -> None:
+  if tex is not None and getattr(tex, "id", 0) > 0:
+    rl.unload_texture(tex)
 
 
 class ScreensaverRenderer:
@@ -85,10 +126,10 @@ def capture_screenshot(device_key: str, out_path: str, anim_time: float = 0.0):
   logo_file, gp_file, vehicle_file = ensure_screensaver_assets()
 
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
-  rl.init_window(w, h, title.encode("utf-8"))
-  texture = rl.load_texture(logo_file.encode("utf-8"))
-  tex_gp = rl.load_texture(gp_file.encode("utf-8"))
-  tex_vehicle = rl.load_texture(vehicle_file.encode("utf-8"))
+  rl.init_window(w, h, title)
+  texture = load_screensaver_texture(logo_file)
+  tex_gp = load_screensaver_texture(gp_file)
+  tex_vehicle = load_screensaver_texture(vehicle_file)
 
   renderer = ScreensaverRenderer(w, h, is_comma4=(device_key == "comma4"))
 
@@ -96,12 +137,10 @@ def capture_screenshot(device_key: str, out_path: str, anim_time: float = 0.0):
   renderer.draw(texture, tex_gp, tex_vehicle, anim_time=anim_time, grid_offset=0.0)
   rl.end_drawing()
 
-  img = rl.load_image_from_screen()
-  rl.export_image(img, out_path.encode("utf-8"))
-  rl.unload_image(img)
-  rl.unload_texture(texture)
-  rl.unload_texture(tex_gp)
-  rl.unload_texture(tex_vehicle)
+  _save_screen_png(out_path)
+  _unload_texture_safe(texture)
+  _unload_texture_safe(tex_gp)
+  _unload_texture_safe(tex_vehicle)
   rl.close_window()
   print(f"[✓] Screenshot saved to: {out_path} ({w}x{h})")
 
@@ -118,16 +157,15 @@ def capture_gif(device_key: str, out_path: str, duration: float = 4.0, fps: int 
   logo_file, gp_file, vehicle_file = ensure_screensaver_assets()
 
   rl.set_config_flags(rl.ConfigFlags.FLAG_WINDOW_HIDDEN)
-  rl.init_window(w, h, title.encode("utf-8"))
-  texture = rl.load_texture(logo_file.encode("utf-8"))
-  tex_gp = rl.load_texture(gp_file.encode("utf-8"))
-  tex_vehicle = rl.load_texture(vehicle_file.encode("utf-8"))
+  rl.init_window(w, h, title)
+  texture = load_screensaver_texture(logo_file)
+  tex_gp = load_screensaver_texture(gp_file)
+  tex_vehicle = load_screensaver_texture(vehicle_file)
 
   renderer = ScreensaverRenderer(w, h, is_comma4=(device_key == "comma4"))
 
   frames = []
   total_frames = int(duration * fps)
-  temp_frame_path = ".preview_frame_tmp.png"
 
   for i in range(total_frames):
     t = i / fps
@@ -136,18 +174,13 @@ def capture_gif(device_key: str, out_path: str, duration: float = 4.0, fps: int 
     renderer.draw(texture, tex_gp, tex_vehicle, anim_time=t, grid_offset=grid_offset)
     rl.end_drawing()
 
-    img = rl.load_image_from_screen()
-    rl.export_image(img, temp_frame_path.encode("utf-8"))
-    rl.unload_image(img)
-    frames.append(Image.open(temp_frame_path).copy())
+    fw, fh, raw = _capture_screen_rgba()
+    frames.append(Image.frombytes("RGBA", (fw, fh), raw))
 
-  rl.unload_texture(texture)
-  rl.unload_texture(tex_gp)
-  rl.unload_texture(tex_vehicle)
+  _unload_texture_safe(texture)
+  _unload_texture_safe(tex_gp)
+  _unload_texture_safe(tex_vehicle)
   rl.close_window()
-
-  if os.path.exists(temp_frame_path):
-    os.remove(temp_frame_path)
 
   frames_p = [f.convert("P", palette=Image.ADAPTIVE) for f in frames]
   frames_p[0].save(
@@ -171,11 +204,11 @@ def run_interactive(initial_device: str):
     is_comma4 = (device_key == "comma4")
     display_title = f"{title} - [3]: Comma 3X | [4]: Comma 4 | [S]: Screenshot | [Q]: Quit"
 
-    rl.init_window(w, h, display_title.encode("utf-8"))
+    rl.init_window(w, h, display_title)
     rl.set_target_fps(60)
-    texture = rl.load_texture(logo_file.encode("utf-8"))
-    tex_gp = rl.load_texture(gp_file.encode("utf-8"))
-    tex_vehicle = rl.load_texture(vehicle_file.encode("utf-8"))
+    texture = load_screensaver_texture(logo_file)
+    tex_gp = load_screensaver_texture(gp_file)
+    tex_vehicle = load_screensaver_texture(vehicle_file)
     renderer = ScreensaverRenderer(w, h, is_comma4)
 
     switch_to = None
@@ -193,12 +226,12 @@ def run_interactive(initial_device: str):
       elif rl.is_key_pressed(rl.KeyboardKey.KEY_S):
         ts = int(time.monotonic())
         shot_name = f"screensaver_{device_key}_{ts}.png"
-        rl.take_screenshot(shot_name.encode("utf-8"))
+        _save_screen_png(shot_name)
         print(f"[✓] Screenshot saved: {shot_name}")
       elif rl.is_key_pressed(rl.KeyboardKey.KEY_Q):
-        rl.unload_texture(texture)
-        rl.unload_texture(tex_gp)
-        rl.unload_texture(tex_vehicle)
+        _unload_texture_safe(texture)
+        _unload_texture_safe(tex_gp)
+        _unload_texture_safe(tex_vehicle)
         rl.close_window()
         return
 
@@ -206,9 +239,9 @@ def run_interactive(initial_device: str):
       renderer.draw(texture, tex_gp, tex_vehicle)
       rl.end_drawing()
 
-    rl.unload_texture(texture)
-    rl.unload_texture(tex_gp)
-    rl.unload_texture(tex_vehicle)
+    _unload_texture_safe(texture)
+    _unload_texture_safe(tex_gp)
+    _unload_texture_safe(tex_vehicle)
     rl.close_window()
 
     if switch_to:

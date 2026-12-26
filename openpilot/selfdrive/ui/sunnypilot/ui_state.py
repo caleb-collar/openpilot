@@ -11,6 +11,7 @@ from openpilot.cereal import messaging, log, custom
 from opendbc.car.structs import car
 from opendbc.sunnypilot.car.interfaces import has_bsm
 from openpilot.common.params import Params
+from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.display import OnroadBrightness
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_active_source
 from openpilot.sunnypilot.sunnylink.sunnylink_state import SunnylinkState
@@ -270,9 +271,13 @@ class DeviceSP:
       elif _ui_state.screensaver.is_active:
         self._blocked_by_screensaver = True
       else:
-        _ui_state.screensaver.initialize()
-        gui_app.push_widget(_ui_state.screensaver)
-        self._blocked_by_screensaver = True
+        try:
+          _ui_state.screensaver.initialize()
+          gui_app.push_widget(_ui_state.screensaver)
+          self._blocked_by_screensaver = True
+        except Exception:
+          cloudlog.exception("Failed to initialize screensaver; falling back to display sleep")
+          self.dismiss_screensaver(_ui_state)
     else:
       self.dismiss_screensaver(_ui_state)
 
@@ -281,8 +286,8 @@ class DeviceSP:
       _ui_state.params.put_bool("OffroadMode", True)
 
   def dismiss_screensaver(self, _ui_state) -> None:
-    if gui_app.get_active_widget() == _ui_state.screensaver:
-      gui_app.pop_widget()
+    if gui_app.widget_in_stack(_ui_state.screensaver):
+      gui_app.pop_widget(gui_app._nav_stack.index(_ui_state.screensaver))
     self._blocked_by_screensaver = False
 
   @staticmethod
